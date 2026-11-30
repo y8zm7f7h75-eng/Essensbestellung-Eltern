@@ -635,6 +635,7 @@ let careNotComing = [];
 let attendanceRealtimeChannel = null;
 
 let parentAuthenticated = false;
+let parentCanViewBilling = false;
 let mealVariants = [];
 let childAllergyMap = {};
 
@@ -693,11 +694,12 @@ async function loadParentChildren(user) {
 
   const { data: membership, error: membershipError } = await window.appSupabase
     .from("family_members")
-    .select("family_id")
+    .select("family_id, can_view_billing")
     .eq("user_id", user.id)
     .maybeSingle();
 
   if (membershipError || !membership) return false;
+  parentCanViewBilling = membership.can_view_billing === true;
 
   const { data: rows, error: childrenError } = await window.appSupabase
     .from("children")
