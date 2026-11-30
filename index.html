@@ -691,6 +691,7 @@ function fillChildSelects() {
 
 async function loadParentChildren(user) {
   if (!user || !window.appSupabase) return false;
+   
 
   const { data: membership, error: membershipError } = await window.appSupabase
     .from("family_members")
@@ -700,6 +701,7 @@ async function loadParentChildren(user) {
 
   if (membershipError || !membership) return false;
   parentCanViewBilling = membership.can_view_billing === true;
+  document.getElementById("parentBillingTab").hidden = !parentCanViewBilling;
 
   const { data: rows, error: childrenError } = await window.appSupabase
     .from("children")
@@ -1557,6 +1559,9 @@ function showView(which) {
 
 
 function showParentTab(tab) {
+  if (tab === "billing" && !parentCanViewBilling) {
+    return;
+  }
 
   document.getElementById("parentOrderView").hidden = tab !== "order";
   document.getElementById("parentBillingView").hidden = tab !== "billing";
@@ -1569,6 +1574,13 @@ function showParentTab(tab) {
 }
 
 async function loadParentBilling() {
+  if (!parentCanViewBilling) {
+    const status = document.getElementById("monthlyStatus");
+    if (status) {
+      status.textContent = "Keine Berechtigung für die Abrechnung.";
+    }
+    return;
+  }
   const status = document.getElementById("monthlyStatus");
   const summary = document.getElementById("monthlySummary");
   const details = document.getElementById("monthlyDetails");
