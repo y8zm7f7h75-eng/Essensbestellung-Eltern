@@ -1628,12 +1628,7 @@ async function loadParentBilling() {
   countLine.textContent = "Berechnete Essen: " + count;
   summary.appendChild(countLine);
 
-  const totalLine = document.createElement("p");
-  totalLine.textContent = (data.billing_mode === "shared"
-    ? "Gesamtsumme Familie: "
-    : "Gesamtsumme deiner Abrechnung: ") + euro.format(total);
-  totalLine.style.fontWeight = "bold";
-  summary.appendChild(totalLine);
+  
 
   const detailHeading = document.createElement("h3");
   detailHeading.textContent = "Einzelne Bestellungen";
@@ -1704,13 +1699,16 @@ async function loadParentBilling() {
     childTotal.style.fontWeight = "bold";
     details.appendChild(childTotal);
   });
-
-
-  
-
-    
+  const totalLine = document.createElement("p");
+  totalLine.textContent = (data.billing_mode === "shared"
+    ? "Gesamtsumme Familie: "
+    : "Gesamtsumme deiner Abrechnung: ") + euro.format(total);
+  totalLine.style.fontWeight = "bold";
+  totalLine.style.marginTop = "16px";
+  details.appendChild(totalLine);
 }
-function showStaffTab(tab) {
+
+  function showStaffTab(tab) {
   document.getElementById("staffDailyView").hidden = tab !== "daily";
   document.getElementById("staffWeeklyView").hidden = tab !== "weekly";
   document.getElementById("staffMenuView").hidden = tab !== "menu";
