@@ -1652,6 +1652,7 @@ async function loadParentBilling() {
     return;
   }
 
+  
   const children = new Map();
   rows.forEach(item => {
     const childId = item.child_id || "unknown";
@@ -1659,12 +1660,18 @@ async function loadParentBilling() {
       children.set(childId, {
         name: item.child_name || "Kind ohne Namen",
         items: [],
-        totalCents: 0
+        totalCents: 0,
+        mealCount: 0
       });
     }
+
     const group = children.get(childId);
     group.items.push(item);
     group.totalCents += Number(item.amount_cents || 0);
+
+    if (item.booking_type === "X") {
+      group.mealCount++;
+    }
   });
 
   children.forEach(group => {
@@ -1678,18 +1685,17 @@ async function loadParentBilling() {
       const date = item.date
         ? new Date(item.date + "T12:00:00").toLocaleDateString("de-DE")
         : "Datum unbekannt";
-      const dish = item.dish && item.dish !== "Menütext nicht verfügbar"
-        ? item.dish
-        : "Bestellt";
+
       li.textContent = date + " – " +
-        dish + " – " +
+        (item.booking_type || "Buchung") + " – " +
         euro.format(Number(item.amount_cents || 0) / 100);
+
       list.appendChild(li);
     });
     details.appendChild(list);
 
     const childCount = document.createElement("p");
-    childCount.textContent = "Berechnete Essen: " + group.items.length;
+    childCount.textContent = "Berechnete Essen: " + group.mealCount;
     details.appendChild(childCount);
 
     const childTotal = document.createElement("p");
@@ -1698,6 +1704,11 @@ async function loadParentBilling() {
     childTotal.style.fontWeight = "bold";
     details.appendChild(childTotal);
   });
+
+
+  
+
+    
 }
 function showStaffTab(tab) {
   document.getElementById("staffDailyView").hidden = tab !== "daily";
