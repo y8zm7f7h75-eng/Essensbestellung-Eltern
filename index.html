@@ -2089,16 +2089,6 @@ async function processSelectedCancellationRequests(decision) {
   await loadOpenCancellationRequests();
 }
 
-nt = "Stornierung fehlgeschlagen: " + error.message;
-    button.disabled = false;
-    return;
-  }
-
-  reasonInput.value = "";
-  message.textContent = "Bestellung wurde in Supabase storniert. Betrag: 0,00 €. Lieferant noch nicht benachrichtigt.";
-  await loadOpenCancellationRequests();
-}
-
 function renderAll() {
 
   const area = document.getElementById("weeklyList");
