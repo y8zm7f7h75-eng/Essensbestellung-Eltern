@@ -431,19 +431,26 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   <p id="cutoffMessage" class="note" role="status"></p>
 </div>
 
-  <label for="cancelOrder">Offene Essensbestellung auswählen</label>
-
-  <select id="cancelOrder">
-    <option value="">Bestellungen werden geladen …</option>
-  </select>
-
-  <label for="cancellationReason">Stornierungsgrund (optional)</label>
-  <input id="cancellationReason" type="text" maxlength="300" placeholder="Zum Beispiel: Kind krank">
-
-  <button id="cancelOrderButton" onclick="cancelMeal()">Essen stornieren</button>
-
-  <p id="cancellationMessage" class="note" role="status"></p>
-  <p class="note">Die Stornierung wird gespeichert. Die Benachrichtigung des Lieferanten erfolgt weiterhin separat.</p>
+  <hr>
+  <h3>Offene Stornierungswünsche</h3>
+  <div id="cancellationReminder" class="note" role="alert" hidden></div>
+  <div id="openCancellationRequests" class="note">
+    Stornierungswünsche werden geladen …
+  </div>
+  <label for="cancellationStaffNote">Notiz zur Bearbeitung (optional)</label>
+  <input id="cancellationStaffNote" type="text" maxlength="300"
+    placeholder="Interne Notiz">
+  <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
+    <button id="confirmCancellationRequestsButton" type="button"
+      onclick="processSelectedCancellationRequests('confirmed')">
+      Ausgewählte bestätigen
+    </button>
+    <button id="rejectCancellationRequestsButton" type="button"
+      onclick="processSelectedCancellationRequests('rejected')">
+      Ausgewählte ablehnen
+    </button>
+  </div>
+  <p id="cancellationRequestsMessage" class="note" role="status"></p>
 
   
 </div>
@@ -1283,7 +1290,7 @@ async function loginCare() {
   subscribeAttendanceRealtime();
   await loadSettings();
   await loadAllergyChanges();
-  await loadCancellableOrders();
+  await loadOpenCancellationRequests();
 }
 
 async function logoutCare() {
@@ -1319,7 +1326,7 @@ async function restoreStaffSession() {
       subscribeAttendanceRealtime();
       await loadSettings();
       await loadAllergyChanges();
-      await loadCancellableOrders();
+      await loadOpenCancellationRequests();
       return;
     }
 
@@ -1896,104 +1903,200 @@ async function saveCutoff() {
 
   cutoff = v;
   message.textContent = "Bestellschluss wurde in Supabase gespeichert: " +
-    cutoff.toLocaleString("de-DE");
-  renderDays();
-  renderAll();
-
+    cutoff.toLocaleString("defunction berlinDateISO(value = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Berlin",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(value);
+  const part = type => parts.find(item => item.type === type).value;
+  return part("year") + "-" + part("month") + "-" + part("day");
 }
 
-function localDateISO(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return year + "-" + month + "-" + day;
+function formatMealDate(value) {
+  return new Date(value + "T12:00:00").toLocaleDateString("de-DE", {
+    timeZone: "Europe/Berlin",
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric"
+  });
 }
 
-async function loadCancellableOrders() {
-  const select = document.getElementById("cancelOrder");
-  const message = document.getElementById("cancellationMessage");
-  const button = document.getElementById("cancelOrderButton");
+async function loadOpenCancellationRequests() {
+  const area = document.getElementById("openCancellationRequests");
+  const reminder = document.getElementById("cancellationReminder");
+  const message = document.getElementById("cancellationRequestsMessage");
+  if (!area || !window.appSupabase || !staffAuthenticated) return;
 
-  if (!select || !window.appSupabase || !staffAuthenticated) return;
+  area.textContent = "Stornierungswünsche werden geladen …";
+  reminder.hidden = true;
+  message.textContent = "";
 
-  select.innerHTML = "";
-  select.add(new Option("Bestellungen werden geladen …", ""));
-  select.disabled = true;
-  button.disabled = true;
-
-  const { data, error } = await window.appSupabase
-    .from("meal_orders")
-    .select("id, meal_date, order_type, children(first_name, last_name)")
-    .eq("order_type", "meal")
-    .is("cancelled_at", null)
-    .gte("meal_date", localDateISO())
-    .order("meal_date", { ascending: true });
+  const { data, error } = await window.appSupabase.rpc(
+    "get_open_meal_cancellation_requests"
+  );
 
   if (error) {
-    select.innerHTML = "";
-    select.add(new Option("Bestellungen konnten nicht geladen werden", ""));
-    message.textContent = "Bestellungen konnten nicht geladen werden: " + error.message;
+    area.textContent = "Stornierungswünsche konnten nicht geladen werden.";
+    message.textContent = "Fehler: " + error.message;
     return;
   }
 
-  select.innerHTML = "";
-  if (!data || data.length === 0) {
-    select.add(new Option("Keine offenen zukünftigen Essensbestellungen", ""));
-    message.textContent = "Aktuell gibt es keine stornierbaren zukünftigen Essensbestellungen.";
+  const requests = data || [];
+  area.replaceChildren();
+
+  const dueToday = requests.filter(request =>
+    berlinDateISO(new Date(request.deadline_at)) === berlinDateISO()
+  );
+
+  if (dueToday.length) {
+    reminder.hidden = false;
+    reminder.style.border = "2px solid #c62828";
+    reminder.style.background = "#fff1f0";
+    reminder.style.color = "#9b1c1c";
+    reminder.style.padding = "12px";
+    reminder.style.margin = "10px 0";
+    const title = document.createElement("strong");
+    title.textContent = "HEUTE ABBESTELLEN!";
+    reminder.appendChild(title);
+    const list = document.createElement("ul");
+    dueToday.forEach(request => {
+      const item = document.createElement("li");
+      const name = [request.child_first_name, request.child_last_name]
+        .filter(Boolean).join(" ") || "Kind";
+      item.textContent = formatMealDate(request.meal_date) + " – " + name;
+      list.appendChild(item);
+    });
+    reminder.appendChild(list);
+  }
+
+  if (!requests.length) {
+    area.textContent = "Keine offenen Stornierungswünsche.";
     return;
   }
 
-  data.forEach(order => {
-    const child = order.children || {};
-    const childName = [child.first_name, child.last_name].filter(Boolean).join(" ") || "Kind";
-    const date = new Date(order.meal_date + "T12:00:00");
-    const label = childName + " – " + date.toLocaleDateString("de-DE");
-    select.add(new Option(label, order.id));
+  const groups = new Map();
+  requests.forEach(request => {
+    if (!groups.has(request.meal_date)) groups.set(request.meal_date, []);
+    groups.get(request.meal_date).push(request);
   });
 
-  select.disabled = false;
-  button.disabled = false;
+  groups.forEach((items, mealDate) => {
+    const group = document.createElement("div");
+    group.style.borderBottom = "1px solid #e5ece9";
+    group.style.padding = "10px 0";
+
+    const heading = document.createElement("h4");
+    heading.textContent = formatMealDate(mealDate);
+    group.appendChild(heading);
+
+    items.forEach(request => {
+      const row = document.createElement("label");
+      row.style.display = "flex";
+      row.style.alignItems = "flex-start";
+      row.style.gap = "8px";
+      row.style.padding = "6px 0";
+
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "cancellation-request-checkbox";
+      checkbox.value = request.request_id;
+      checkbox.style.marginTop = "4px";
+
+      const details = document.createElement("span");
+      const name = [request.child_first_name, request.child_last_name]
+        .filter(Boolean).join(" ") || "Kind";
+      const requestedAt = new Date(request.requested_at).toLocaleString("de-DE", {
+        timeZone: "Europe/Berlin",
+        dateStyle: "short",
+        timeStyle: "short"
+      });
+      const deadlineAt = new Date(request.deadline_at).toLocaleString("de-DE", {
+        timeZone: "Europe/Berlin",
+        dateStyle: "short",
+        timeStyle: "short"
+      });
+      details.textContent = name + " – Wunsch eingegangen: " + requestedAt +
+        " – Frist: " + deadlineAt;
+      row.append(checkbox, details);
+      group.appendChild(row);
+    });
+
+    area.appendChild(group);
+  });
 }
 
-async function cancelMeal() {
-  const select = document.getElementById("cancelOrder");
-  const reasonInput = document.getElementById("cancellationReason");
-  const message = document.getElementById("cancellationMessage");
-  const button = document.getElementById("cancelOrderButton");
-  const orderId = select.value;
+async function processSelectedCancellationRequests(decision) {
+  const message = document.getElementById("cancellationRequestsMessage");
+  const confirmButton = document.getElementById("confirmCancellationRequestsButton");
+  const rejectButton = document.getElementById("rejectCancellationRequestsButton");
 
   if (!staffAuthenticated || !window.appSupabase) {
     message.textContent = "Bitte zuerst als Betreuung anmelden.";
     return;
   }
-  if (!orderId) {
-    message.textContent = "Bitte zuerst eine offene Essensbestellung auswählen.";
+
+  const selectedIds = Array.from(
+    document.querySelectorAll(".cancellation-request-checkbox:checked")
+  ).map(checkbox => checkbox.value);
+
+  if (!selectedIds.length) {
+    message.textContent = "Bitte zuerst mindestens einen Stornierungswunsch auswählen.";
     return;
   }
 
-  const selectedLabel = select.options[select.selectedIndex].text;
-  if (!confirm("Soll diese Bestellung wirklich storniert werden?\n\n" + selectedLabel +
-      "\n\nSie bleibt gespeichert und wird mit 0,00 € berechnet. Der Lieferant wird dadurch noch nicht benachrichtigt.")) {
+  const actionText = decision === "confirmed" ? "bestätigen" : "ablehnen";
+  if (!confirm("Möchtest du " + selectedIds.length +
+      " ausgewählte(n) Stornierungswunsch/-wünsche wirklich " + actionText + "?")) {
     return;
   }
 
-  button.disabled = true;
-  message.textContent = "Stornierung wird gespeichert …";
+  const note = document.getElementById("cancellationStaffNote").value.trim() || null;
+  confirmButton.disabled = true;
+  rejectButton.disabled = true;
+  message.textContent = "Ausgewählte Wünsche werden einzeln verarbeitet …";
 
-  const { error } = await window.appSupabase.rpc("cancel_meal_order", {
-    p_order_id: orderId,
-    p_cancellation_reason: reasonInput.value.trim() || null
-  });
+  const failures = [];
+  let succeeded = 0;
 
-  if (error) {
-    message.textContent = "Stornierung fehlgeschlagen: " + error.message;
+  for (const requestId of selectedIds) {
+    const { error } = await window.appSupabase.rpc(
+      "process_meal_cancellation_request",
+      {
+        p_request_id: requestId,
+        p_decision: decision,
+        p_staff_note: note
+      }
+    );
+    if (error) failures.push(error.message);
+    else succeeded++;
+  }
+
+  confirmButton.disabled = false;
+  rejectButton.disabled = false;
+  document.getElementById("cancellationStaffNote").value = "";
+
+  if (failures.length) {
+    message.textContent = succeeded + " Wunsch/Wünsche verarbeitet. " +
+      failures.length + " Fehler: " + failures.join(" | ");
+  } else {
+    message.textContent = succeeded + " Stornierungswunsch/-wünsche erfolgreich " +
+      (decision === "confirmed" ? "bestätigt." : "abgelehnt.");
+  }
+
+  await loadOpenCancellationRequests();
+}
+
+nt = "Stornierung fehlgeschlagen: " + error.message;
     button.disabled = false;
     return;
   }
 
   reasonInput.value = "";
   message.textContent = "Bestellung wurde in Supabase storniert. Betrag: 0,00 €. Lieferant noch nicht benachrichtigt.";
-  await loadCancellableOrders();
+  await loadOpenCancellationRequests();
 }
 
 function renderAll() {
