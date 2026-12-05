@@ -2377,6 +2377,7 @@ async function loadParentCancellationArea() {
   orders.forEach(order => {
     if (order.order_source !== "parent" || order.order_type !== "meal") return;
     if (order.cancelled_at) return;
+    if (order.meal_date < localDateISO(now)) return;
 
     const request = requestByOrder.get(order.id);
     const cancellationWindow = getParentCancellationWindow(order.meal_date, now);
@@ -2392,7 +2393,9 @@ async function loadParentCancellationArea() {
 
   requests.forEach(request => {
     if (entries.some(entry => entry.order.id === request.meal_order_id)) return;
+    if (request.meal_date < localDateISO(now)) return;
     const cancellationWindow = getParentCancellationWindow(request.meal_date, now);
+    if (!cancellationWindow) return;
     entries.push({
       order: {
         id: request.meal_order_id,
@@ -2501,11 +2504,6 @@ async function loadParentCancellationArea() {
     area.appendChild(row);
   });
 
-  if (!window.parentCancellationRefreshTimer) {
-    window.parentCancellationRefreshTimer = window.setInterval(() => {
-      if (parentAuthenticated) loadParentCancellationArea();
-    }, 15000);
-  }
 }
 
 async function loadCurrentWeekOrders() {
@@ -2649,12 +2647,28 @@ async function loadAvailableMenuPlan() {
     await loadParentCancellationArea();
   }
 
-  const { data: weeks, error } = await window.appSupabase
+  const selectionDate = new Date();
+  selectionDate.setHours(12, 0, 0, 0);
+  const selectionWeekday = (selectionDate.getDay() + 6) % 7;
+  selectionDate.setDate(selectionDate.getDate() - selectionWeekday);
+  if (parentAuthenticated) {
+    const isFridayAfterSwitch = selectionWeekday === 4 &&
+      new Date().getHours() >= 16;
+    if (selectionWeekday === 5 || selectionWeekday === 6 || isFridayAfterSwitch) {
+      selectionDate.setDate(selectionDate.getDate() + 7);
+    }
+  }
+  const selectionWeekStart = localDateISO(selectionDate);
+
+  let weeksQuery = window.appSupabase
     .from("meal_plan_weeks")
     .select("id, week_start, order_cutoff_at, flyer_object_path")
     .eq("status", "released")
-    .order("week_start", { ascending: false })
+    .gte("week_start", selectionWeekStart)
+    .order("week_start", { ascending: true })
     .limit(1);
+
+  const { data: weeks, error } = await weeksQuery;
 
   if (error) {
     area.textContent = "Der Menüplan konnte nicht geladen werden: " + error.message;
