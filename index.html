@@ -2359,7 +2359,8 @@ async function loadParentCancellationArea() {
   ]);
 
   if (ordersResult.error) {
-    area.textContent = "Die Bestellungen für die Stornierungsübersicht konnten nicht geladen werden.";
+    area.textContent = "Die Bestellungen für die Stornierungsübersicht konnten nicht geladen werden: " +
+      ordersResult.error.message;
     return;
   }
 
@@ -2521,9 +2522,13 @@ async function loadCurrentWeekOrders() {
     return;
   }
 
-  const monday = new Date();
+  const monday = activeMealWeek && activeMealWeek.week_start
+    ? new Date(activeMealWeek.week_start + "T12:00:00")
+    : new Date();
   monday.setHours(12, 0, 0, 0);
-  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  if (!(activeMealWeek && activeMealWeek.week_start)) {
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  }
 
   const friday = new Date(monday);
   friday.setDate(friday.getDate() + 4);
@@ -2556,7 +2561,7 @@ async function loadCurrentWeekOrders() {
     .lte("meal_date", lastDate);
 
   if (error) {
-    area.textContent = "Die aktuellen Bestellungen konnten nicht geladen werden.";
+    area.textContent = "Die aktuellen Bestellungen konnten nicht geladen werden: " + error.message;
     return;
   }
 
@@ -2643,7 +2648,6 @@ async function loadAvailableMenuPlan() {
 
   area.textContent = "Menüplan wird geladen …";
   if (parentAuthenticated) {
-    await loadCurrentWeekOrders();
     await loadParentCancellationArea();
   }
 
@@ -2682,6 +2686,9 @@ async function loadAvailableMenuPlan() {
   }
 
   activeMealWeek = week;
+  if (parentAuthenticated) {
+    await loadCurrentWeekOrders();
+  }
   const monday = new Date(week.week_start + "T12:00:00");
   const friday = new Date(monday);
   friday.setDate(friday.getDate() + 4);
