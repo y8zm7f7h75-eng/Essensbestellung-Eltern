@@ -2380,20 +2380,20 @@ async function loadParentCancellationArea() {
     if (order.cancelled_at) return;
 
     const request = requestByOrder.get(order.id);
-    const window = getParentCancellationWindow(order.meal_date, now);
-    if (!window) return;
+    const cancellationWindow = getParentCancellationWindow(order.meal_date, now);
+    if (!cancellationWindow) return;
 
     entries.push({
       order,
       request,
-      window,
+      window: cancellationWindow,
       childName: childNames.get(order.child_id) || "Kind"
     });
   });
 
   requests.forEach(request => {
     if (entries.some(entry => entry.order.id === request.meal_order_id)) return;
-    const window = getParentCancellationWindow(request.meal_date, now);
+    const cancellationWindow = getParentCancellationWindow(request.meal_date, now);
     entries.push({
       order: {
         id: request.meal_order_id,
@@ -2401,7 +2401,7 @@ async function loadParentCancellationArea() {
         meal_date: request.meal_date
       },
       request,
-      window,
+      window: cancellationWindow,
       childName: childNames.get(request.child_id) || "Kind"
     });
   });
@@ -2642,7 +2642,10 @@ async function loadAvailableMenuPlan() {
   }
 
   area.textContent = "Menüplan wird geladen …";
-  if (parentAuthenticated) await loadCurrentWeekOrders();
+  if (parentAuthenticated) {
+    await loadCurrentWeekOrders();
+    await loadParentCancellationArea();
+  }
 
   const { data: weeks, error } = await window.appSupabase
     .from("meal_plan_weeks")
