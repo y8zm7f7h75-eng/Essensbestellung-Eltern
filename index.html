@@ -330,6 +330,7 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   <div id="monthlySummary"></div>
   <div id="monthlyDetails"></div>
   <p class="note">Dies ist eine Testabrechnung. Sie ist noch keine Zahlungsaufforderung.</p>
+  <button type="button" id="downloadParentBillingPdfButton" onclick="downloadParentBillingPdf()" disabled>Abrechnung als PDF herunterladen</button>
 
 </div>
 
@@ -650,6 +651,8 @@ let attendanceRealtimeChannel = null;
 
 let parentAuthenticated = false;
 let parentCanViewBilling = false;
+let parentBillingPdfData = null;
+let parentBillingPdfMonth = null;
 let mealVariants = [];
 let childAllergyMap = {};
 
@@ -1627,6 +1630,11 @@ async function loadParentBilling() {
     return;
   }
 
+  parentBillingPdfData = data;
+  parentBillingPdfMonth = monthStart;
+  const pdfButton = document.getElementById("downloadParentBillingPdfButton");
+  if (pdfButton) pdfButton.disabled = false;
+
   const euro = new Intl.NumberFormat("de-DE", {
     style: "currency",
     currency: "EUR"
@@ -1720,6 +1728,114 @@ async function loadParentBilling() {
   totalLine.style.fontWeight = "bold";
   totalLine.style.marginTop = "16px";
   details.appendChild(totalLine);
+}
+
+  function downloadParentBillingPdf() {
+  if (!parentBillingPdfData || !parentBillingPdfMonth) {
+    alert("Bitte zuerst die Monatsabrechnung laden.");
+    return;
+  }
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    alert("Die PDF-Bibliothek konnte nicht geladen werden. Bitte Internetverbindung prüfen.");
+    return;
+  }
+
+  const data = parentBillingPdfData;
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const euro = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
+  const monthDate = new Date(parentBillingPdfMonth + "T12:00:00");
+  const monthLabel = monthDate.toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+  const rows = Array.isArray(data.details) ? data.details : [];
+  const shared = data.billing_mode === "shared";
+  const visibilityOnlyTotal = Number(data.visibility_level) === 1;
+  let y = 25;
+
+  function addTextLine(value, options = {}) {
+    const fontSize = options.fontSize || 10;
+    const indent = options.indent || 20;
+    const lineHeight = options.lineHeight || 6;
+    pdf.setFont("helvetica", options.bold ? "bold" : "normal");
+    pdf.setFontSize(fontSize);
+    const wrapped = pdf.splitTextToSize(String(value), 170 - (indent - 20));
+    wrapped.forEach(line => {
+      if (y > 270) {
+        pdf.addPage();
+        y = 22;
+      }
+      pdf.text(line, indent, y);
+      y += lineHeight;
+    });
+  }
+
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(18);
+  pdf.text("Monatsabrechnung", 20, y);
+  y += 9;
+  addTextLine(monthLabel, { fontSize: 12, bold: true });
+  addTextLine(shared ? "Gemeinsame Familienabrechnung" : "Persoenliche Abrechnung");
+  addTextLine("Berechnete Essen: " + Number(data.meal_count || 0));
+  y += 3;
+  pdf.setDrawColor(180, 195, 190);
+  pdf.line(20, y, 190, y);
+  y += 8;
+
+  const total = Number(data.total_cents || 0);
+  if (!visibilityOnlyTotal && rows.length) {
+    const childrenById = new Map();
+    rows.forEach(item => {
+      const childId = item.child_id || "unknown";
+      if (!childrenById.has(childId)) {
+        childrenById.set(childId, {
+          name: item.child_name || "Kind ohne Namen",
+          items: [],
+          totalCents: 0,
+          mealCount: 0
+        });
+      }
+      const group = childrenById.get(childId);
+      group.items.push(item);
+      group.totalCents += Number(item.amount_cents || 0);
+      if (item.booking_type === "X") group.mealCount++;
+    });
+
+    childrenById.forEach(group => {
+      addTextLine(group.name, { fontSize: 12, bold: true, lineHeight: 7 });
+      group.items.forEach(item => {
+        const date = item.date
+          ? new Date(item.date + "T12:00:00").toLocaleDateString("de-DE")
+          : "Datum unbekannt";
+        const type = item.booking_type === "X→St" ? "X -> St" : (item.booking_type || "Buchung");
+        addTextLine(date + " - " + type + " - " +
+          euro.format(Number(item.amount_cents || 0) / 100), { indent: 24, lineHeight: 5 });
+      });
+      addTextLine("Berechnete Essen: " + group.mealCount, { indent: 24 });
+      addTextLine("Zwischensumme: " + euro.format(group.totalCents / 100),
+        { indent: 24, bold: true });
+      y += 4;
+    });
+  } else if (visibilityOnlyTotal) {
+    addTextLine("Einzelbuchungen sind fuer diese Freigabe nicht sichtbar.");
+  } else {
+    addTextLine("Fuer diesen Monat liegen keine Buchungen vor.");
+  }
+
+  if (y > 260) {
+    pdf.addPage();
+    y = 22;
+  }
+  y += 3;
+  pdf.setDrawColor(180, 195, 190);
+  pdf.line(20, y, 190, y);
+  y += 9;
+  addTextLine((shared ? "Gesamtsumme Familie: " : "Gesamtsumme: ") +
+    euro.format(total / 100), { fontSize: 12, bold: true, lineHeight: 8 });
+  y += 5;
+  addTextLine("Dies ist eine Testabrechnung. Sie ist noch keine Zahlungsaufforderung.",
+    { fontSize: 9 });
+
+  const filename = "Monatsabrechnung-" + parentBillingPdfMonth + ".pdf";
+  pdf.save(filename);
 }
 
   function showStaffTab(tab) {
