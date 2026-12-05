@@ -2349,12 +2349,10 @@ async function loadParentCancellationArea() {
   const childIds = children.map(child => child.id);
 
   const [ordersResult, requestsResult] = await Promise.all([
-    window.appSupabase
-      .from("meal_orders")
-      .select("id, child_id, meal_date, order_type, order_source, cancelled_at")
-      .in("child_id", childIds)
-      .gte("meal_date", firstDate)
-      .lte("meal_date", lastDate),
+    window.appSupabase.rpc("get_my_cancellable_meal_orders", {
+      p_from_date: firstDate,
+      p_to_date: lastDate
+    }),
     window.appSupabase.rpc("get_my_meal_cancellation_requests")
   ]);
 
