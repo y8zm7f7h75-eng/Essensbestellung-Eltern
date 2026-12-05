@@ -3481,6 +3481,21 @@ async function prepareSupplierOrder() {
 }
 
 
+
+// Make functions used by inline HTML onclick attributes globally accessible.
+window.showView = showView;
+window.logoutParent = logoutParent;
+window.logoutCare = logoutCare;
+window.loginParent = loginParent;
+window.loginCare = loginCare;
+window.showParentTab = showParentTab;
+window.downloadParentBillingPdf = downloadParentBillingPdf;
+window.showStaffTab = showStaffTab;
+window.prepareSupplierOrder = prepareSupplierOrder;
+window.updatePrice = updatePrice;
+window.saveCutoff = saveCutoff;
+window.processSelectedCancellationRequests = processSelectedCancellationRequests;
+
 init();
 
 </script>
