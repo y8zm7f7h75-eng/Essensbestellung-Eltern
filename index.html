@@ -2519,10 +2519,11 @@ async function loadCurrentWeekOrders() {
     return;
   }
 
-  const monday = new Date();
+  const today = new Date();
+  const monday = new Date(today);
   monday.setHours(12, 0, 0, 0);
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-  if (monday.getDay() === 6 || new Date().getDay() === 0) {
+  if (today.getDay() === 6 || today.getDay() === 0) {
     monday.setDate(monday.getDate() + 7);
   }
 
@@ -2645,26 +2646,32 @@ async function loadAvailableMenuPlan() {
   area.textContent = "Menüplan wird geladen …";
   if (parentAuthenticated) {
     await loadParentCancellationArea();
+    await loadCurrentWeekOrders();
   }
 
   const selectionDate = new Date();
   selectionDate.setHours(12, 0, 0, 0);
   const selectionWeekday = (selectionDate.getDay() + 6) % 7;
   selectionDate.setDate(selectionDate.getDate() - selectionWeekday);
-  if (parentAuthenticated) {
-    const isFridayAfterSwitch = selectionWeekday === 4 &&
-      new Date().getHours() >= 16;
-    if (selectionWeekday === 5 || selectionWeekday === 6 || isFridayAfterSwitch) {
-      selectionDate.setDate(selectionDate.getDate() + 7);
-    }
-  }
   const selectionWeekStart = localDateISO(selectionDate);
 
-  const { data: week, error } = await window.appSupabase
+  let weekQuery = window.appSupabase
     .from("meal_plan_weeks")
     .select("id, week_start, status, order_cutoff_at, flyer_object_path")
-    .eq("week_start", selectionWeekStart)
-    .maybeSingle();
+    .eq("status", "released")
+    .gt("order_cutoff_at", new Date().toISOString())
+    .order("week_start", { ascending: true })
+    .limit(1);
+
+  if (staffAuthenticated) {
+    weekQuery = window.appSupabase
+      .from("meal_plan_weeks")
+      .select("id, week_start, status, order_cutoff_at, flyer_object_path")
+      .eq("week_start", selectionWeekStart)
+      .maybeSingle();
+  }
+
+  const { data: week, error } = await weekQuery.maybeSingle();
 
   if (error) {
     area.textContent = "Der Menüplan konnte nicht geladen werden: " + error.message;
@@ -2699,9 +2706,6 @@ async function loadAvailableMenuPlan() {
   }
 
   activeMealWeek = week;
-  if (parentAuthenticated) {
-    await loadCurrentWeekOrders();
-  }
   const monday = new Date(week.week_start + "T12:00:00");
   const friday = new Date(monday);
   friday.setDate(friday.getDate() + 4);
