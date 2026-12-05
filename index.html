@@ -2663,7 +2663,7 @@ async function loadAvailableMenuPlan() {
   let weeksQuery = window.appSupabase
     .from("meal_plan_weeks")
     .select("id, week_start, order_cutoff_at, flyer_object_path")
-    .eq("status", "released")
+    .in("status", ["released", "completed"])
     .gte("week_start", selectionWeekStart)
     .order("week_start", { ascending: true })
     .limit(1);
