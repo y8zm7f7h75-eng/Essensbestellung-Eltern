@@ -2382,6 +2382,7 @@ async function loadParentCancellationArea() {
     const request = requestByOrder.get(order.id);
     const cancellationWindow = getParentCancellationWindow(order.meal_date, now);
     if (!cancellationWindow) return;
+    if (!request && (now < cancellationWindow.opensAt || now >= cancellationWindow.deadlineAt)) return;
 
     entries.push({
       order,
@@ -2518,12 +2519,11 @@ async function loadCurrentWeekOrders() {
     return;
   }
 
-  const monday = activeMealWeek && activeMealWeek.week_start
-    ? new Date(activeMealWeek.week_start + "T12:00:00")
-    : new Date();
+  const monday = new Date();
   monday.setHours(12, 0, 0, 0);
-  if (!(activeMealWeek && activeMealWeek.week_start)) {
-    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  if (monday.getDay() === 6 || new Date().getDay() === 0) {
+    monday.setDate(monday.getDate() + 7);
   }
 
   const friday = new Date(monday);
