@@ -359,7 +359,9 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 </div>
 
 <div id="staffDailyView">
-  <h2>Heutiger Tagesplan</h2>
+  <h2 id="staffDailyHeading">Tagesplan</h2>
+  <label for="careDaySelect">Tag auswählen:</label>
+  <select id="careDaySelect" aria-label="Tag für den Tagesplan auswählen"></select>
 
 <div class="care-daily-layout">
 
@@ -646,6 +648,7 @@ let children = demoChildren.slice();
   
   let careChildren = [];
 let careNotComing = [];
+let careSelectedDate = null;
   
 let attendanceRealtimeChannel = null;
 
@@ -757,18 +760,65 @@ async function loadParentChildren(user) {
 async function loadCareChildren() {
   const area = document.getElementById("staffDailyPlan");
   const notComingArea = document.getElementById("careNotComingList");
+  const daySelect = document.getElementById("careDaySelect");
+  const dailyHeading = document.getElementById("staffDailyHeading");
 
   if (!staffAuthenticated || !window.appSupabase) return;
 
   area.textContent = "Kinder werden geladen …";
 
   const today = localDateISO();
-const weekStartDate = new Date();
-weekStartDate.setDate(weekStartDate.getDate() - (weekStartDate.getDay() + 6) % 7);
-const weekEndDate = new Date(weekStartDate);
-weekEndDate.setDate(weekEndDate.getDate() + 4);
-const weekStart = localDateISO(weekStartDate);
-const weekEnd = localDateISO(weekEndDate);
+  const todayDate = new Date(today + "T12:00:00");
+  const weekStartDate = new Date(todayDate);
+  weekStartDate.setDate(weekStartDate.getDate() - (weekStartDate.getDay() + 6) % 7);
+  const nextWeekEndDate = new Date(weekStartDate);
+  nextWeekEndDate.setDate(nextWeekEndDate.getDate() + 11);
+
+  const weekStart = localDateISO(weekStartDate);
+  const weekEnd = localDateISO(nextWeekEndDate);
+
+  const selectableDays = [];
+  for (let i = 0; i < 12; i++) {
+    const date = new Date(weekStartDate);
+    date.setDate(date.getDate() + i);
+    const weekday = date.getDay();
+    const isoDate = localDateISO(date);
+    if (weekday >= 1 && weekday <= 5 && isoDate >= today) {
+      selectableDays.push(isoDate);
+    }
+  }
+
+  if (!careSelectedDate || !selectableDays.includes(careSelectedDate)) {
+    careSelectedDate = selectableDays[0] || today;
+  }
+  const selectedDate = careSelectedDate;
+
+  daySelect.innerHTML = "";
+  selectableDays.forEach(date => {
+    const option = document.createElement("option");
+    option.value = date;
+    option.textContent = new Intl.DateTimeFormat("de-DE", {
+      weekday: "long",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric"
+    }).format(new Date(date + "T12:00:00"));
+    daySelect.appendChild(option);
+  });
+  daySelect.value = selectedDate;
+  daySelect.onchange = () => {
+    careSelectedDate = daySelect.value;
+    loadCareChildren();
+  };
+
+  const formattedSelectedDate = new Intl.DateTimeFormat("de-DE", {
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric"
+  }).format(new Date(selectedDate + "T12:00:00"));
+  dailyHeading.textContent = "Tagesplan – " + formattedSelectedDate;
+
   const { data, error } = await window.appSupabase
     .from("children")
     .select("id, first_name, last_name, class_level")
@@ -781,10 +831,10 @@ const weekEnd = localDateISO(weekEndDate);
     return;
   }
 
-  const { data: todayOrders, error: ordersError } = await window.appSupabase
+  const { data: selectedOrders, error: ordersError } = await window.appSupabase
     .from("meal_orders")
-    .select("child_id, order_type, cancelled_at")
-    .eq("meal_date", today);
+    .select("child_id, order_type, order_source, cancelled_at")
+    .eq("meal_date", selectedDate);
 
   if (ordersError) {
     area.textContent = "Bestellungen konnten nicht geladen werden: " + ordersError.message;
@@ -795,25 +845,28 @@ const weekEnd = localDateISO(weekEndDate);
     await window.appSupabase
       .from("meal_attendance_checks")
       .select("child_id, checked_at")
-      .eq("meal_date", today);
+      .eq("meal_date", selectedDate);
 
   if (attendanceError) {
     area.textContent = "Essens-Abhakliste konnte nicht geladen werden: " + attendanceError.message;
     return;
   }
-const { data: careDayStatuses, error: careDayStatusError } =
-  await window.appSupabase
-    .from("care_day_status")
-    .select("id, child_id, status_date, status_type")
-    .gte("status_date", weekStart)
-    .lte("status_date", weekEnd);
 
-if (careDayStatusError) {
-  area.textContent = "Tagesstatus konnten nicht geladen werden: " + careDayStatusError.message;
-  return;
-}
+  const { data: careDayStatuses, error: careDayStatusError } =
+    await window.appSupabase
+      .from("care_day_status")
+      .select("id, child_id, status_date, status_type")
+      .gte("status_date", weekStart)
+      .lte("status_date", weekEnd);
+
+  if (careDayStatusError) {
+    area.textContent = "Tagesstatus konnten nicht geladen werden: " + careDayStatusError.message;
+    return;
+  }
+
+  // Pro Kind und Tag gibt es genau einen Essenseintrag.
   const orderMap = {};
-  (todayOrders || []).forEach(order => {
+  (selectedOrders || []).forEach(order => {
     orderMap[order.child_id] = order;
   });
 
@@ -821,15 +874,13 @@ if (careDayStatusError) {
   (attendanceChecks || []).forEach(check => {
     attendanceMap[check.child_id] = check;
   });
-const careDayStatusMap = {};
-(careDayStatuses || []).forEach(status => {
-  if (!careDayStatusMap[status.status_date]) {
-    careDayStatusMap[status.status_date] = [];
-  }
-  careDayStatusMap[status.status_date].push(status);
-});
-  
-careNotComing = (careDayStatuses || []).filter(status => status.status_date === today && status.status_type === "not_coming").map(status => status.child_id);
+
+  const selectedStatuses = (careDayStatuses || []).filter(
+    status => status.status_date === selectedDate
+  );
+  careNotComing = selectedStatuses
+    .filter(status => status.status_type === "not_coming")
+    .map(status => status.child_id);
 
   careChildren = (data || []).map(child => ({
     id: child.id,
@@ -840,41 +891,18 @@ careNotComing = (careDayStatuses || []).filter(status => status.status_date === 
   function renderCareLists() {
     area.innerHTML = "";
     notComingArea.innerHTML = "";
-const weekDays = [];
-for (let i = 0; i < 5; i++) {
-  const date = new Date(weekStartDate);
-  date.setDate(date.getDate() + i);
-  weekDays.push(localDateISO(date));
-}
 
-weekDays.forEach(date => {
-  const heading = document.createElement("h4");
-  heading.textContent = new Intl.DateTimeFormat("de-DE", {
-    weekday: "long",
-    day: "2-digit",
-    month: "2-digit"
-  }).format(new Date(date + "T12:00:00"));
-  notComingArea.appendChild(heading);
-
-  (careDayStatusMap[date] || []).forEach(status => {
-    const child = careChildren.find(item => item.id === status.child_id);
-    if (!child) return;
-
-    const entry = document.createElement("div");
-    entry.textContent = child.name + " – " +
-      (status.status_type === "not_coming" ? "Kommt nicht" : "Storniert");
-    notComingArea.appendChild(entry);
-  });
-});
-    const presentChildren = careChildren.filter(
-      child => !careNotComing.includes(child.id)
-    );
-
-    const absentChildren = careChildren.filter(
-      child => careNotComing.includes(child.id)
-    );
+    const absentIds = new Set(careNotComing);
+    const presentChildren = careChildren.filter(child => {
+      const order = orderMap[child.id];
+      return order &&
+        !order.cancelled_at &&
+        !absentIds.has(child.id) &&
+        (order.order_type === "meal" || order.order_type === "own_food");
+    });
 
     presentChildren.forEach(child => {
+      const orderData = orderMap[child.id];
       const row = document.createElement("div");
       row.className = "care-child-row";
 
@@ -885,8 +913,11 @@ weekDays.forEach(date => {
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.checked = Boolean(attendanceMap[child.id]);
-      checkbox.title = "Zum Essen gegangen";
+      checkbox.title = selectedDate === today
+        ? "Zum Essen gegangen"
+        : "Erst am ausgewählten Tag abhaken";
       checkbox.setAttribute("aria-label", child.name + " zum Essen gegangen");
+      checkbox.disabled = selectedDate !== today;
 
       checkbox.onchange = async () => {
         checkbox.disabled = true;
@@ -898,7 +929,7 @@ weekDays.forEach(date => {
           if (userError || !userData.user) {
             alert("Die Anmeldung konnte nicht geprüft werden.");
             checkbox.checked = false;
-            checkbox.disabled = false;
+            checkbox.disabled = selectedDate !== today;
             return;
           }
 
@@ -906,7 +937,7 @@ weekDays.forEach(date => {
             .from("meal_attendance_checks")
             .insert({
               child_id: child.id,
-              meal_date: today,
+              meal_date: selectedDate,
               checked_by: userData.user.id
             });
 
@@ -923,7 +954,7 @@ weekDays.forEach(date => {
 
           if (!confirmed) {
             checkbox.checked = true;
-            checkbox.disabled = false;
+            checkbox.disabled = selectedDate !== today;
             return;
           }
 
@@ -931,7 +962,7 @@ weekDays.forEach(date => {
             .from("meal_attendance_checks")
             .delete()
             .eq("child_id", child.id)
-            .eq("meal_date", today);
+            .eq("meal_date", selectedDate);
 
           if (deleteError) {
             alert("Der Haken konnte nicht zurückgesetzt werden: " + deleteError.message);
@@ -941,39 +972,36 @@ weekDays.forEach(date => {
           }
         }
 
-        checkbox.disabled = false;
+        checkbox.disabled = selectedDate !== today;
       };
 
       const order = document.createElement("span");
       order.className = "care-child-order";
-
-      const todayOrder = orderMap[child.id];
-      order.textContent = !todayOrder ? "–" :
-        todayOrder.cancelled_at ? "Storniert" :
-        todayOrder.order_type === "meal" ? "X" :
-        todayOrder.order_type === "own_food" ? "S" : "–";
+      order.textContent =
+        orderData.order_type === "meal" ? "X" :
+        orderData.order_source === "care_spontaneous" ? "sS" : "S";
 
       const button = document.createElement("button");
       button.textContent = "Kommt nicht";
-     button.onclick = async () => {
-  const { error } = await window.appSupabase
-    .from("care_day_status")
-    .upsert({
-      child_id: child.id,
-      status_date: today,
-      status_type: "not_coming"
-    }, {
-      onConflict: "child_id,status_date,status_type",
-      ignoreDuplicates: true
-    });
+      button.onclick = async () => {
+        const { error: insertError } = await window.appSupabase
+          .from("care_day_status")
+          .upsert({
+            child_id: child.id,
+            status_date: selectedDate,
+            status_type: "not_coming"
+          }, {
+            onConflict: "child_id,status_date,status_type",
+            ignoreDuplicates: true
+          });
 
-  if (error) {
-    alert("Eintrag konnte nicht gespeichert werden: " + error.message);
-    return;
-  }
+        if (insertError) {
+          alert("Eintrag konnte nicht gespeichert werden: " + insertError.message);
+          return;
+        }
 
-  await loadCareChildren();
-};
+        await loadCareChildren();
+      };
 
       row.appendChild(name);
       row.appendChild(checkbox);
@@ -983,47 +1011,62 @@ weekDays.forEach(date => {
     });
 
     if (presentChildren.length === 0) {
-      area.textContent = "Keine Kinder in dieser Liste.";
+      area.textContent = "Für diesen Tag gibt es keine aktiven Essens- oder Eigenessen-Einträge.";
     }
 
-    absentChildren.forEach(child => {
+    const cancelledOrders = careChildren.filter(child =>
+      orderMap[child.id] && Boolean(orderMap[child.id].cancelled_at)
+    );
+    const manualAbsences = careChildren.filter(child =>
+      absentIds.has(child.id)
+    );
+
+    cancelledOrders.forEach(child => {
       const row = document.createElement("div");
       row.className = "care-child-row";
+      const label = document.createElement("span");
+      label.textContent = child.name + " – St";
+      row.appendChild(label);
+      notComingArea.appendChild(row);
+    });
 
-      const name = document.createElement("span");
-      name.textContent = child.name +
-        (child.classLevel ? " · Klasse " + child.classLevel : "");
-
+    manualAbsences.forEach(child => {
+      const row = document.createElement("div");
+      row.className = "care-child-row";
+      const label = document.createElement("span");
+      label.textContent = child.name + " – Kommt nicht";
       const button = document.createElement("button");
       button.textContent = "Wieder da";
-      
-button.onclick = async () => {
-  if (!confirm("Soll der Eintrag „Kommt nicht“ wirklich gelöscht werden?")) return;
+      button.onclick = async () => {
+        if (!confirm("Soll der Eintrag „Kommt nicht“ wirklich gelöscht werden?")) return;
 
-  const { error } = await window.appSupabase
-    .from("care_day_status")
-    .delete()
-    .eq("child_id", child.id)
-    .eq("status_date", today)
-    .eq("status_type", "not_coming");
+        const { error: deleteError } = await window.appSupabase
+          .from("care_day_status")
+          .delete()
+          .eq("child_id", child.id)
+          .eq("status_date", selectedDate)
+          .eq("status_type", "not_coming");
 
-  if (error) {
-    alert("Eintrag konnte nicht gelöscht werden: " + error.message);
-    return;
-  }
+        if (deleteError) {
+          alert("Eintrag konnte nicht gelöscht werden: " + deleteError.message);
+          return;
+        }
 
-  await loadCareChildren();
-};
-      row.appendChild(name);
+        await loadCareChildren();
+      };
+      row.appendChild(label);
       row.appendChild(button);
       notComingArea.appendChild(row);
     });
 
+    if (cancelledOrders.length === 0 && manualAbsences.length === 0) {
+      notComingArea.textContent = "Für diesen Tag gibt es keine Einträge.";
+    }
   }
 
   if (careChildren.length === 0) {
     area.textContent = "Es sind noch keine aktiven Kinder hinterlegt.";
-    notComingArea.textContent = "Bisher keine Einträge.";
+    notComingArea.textContent = "Für diesen Tag gibt es keine Einträge.";
     return;
   }
 
