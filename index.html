@@ -1682,7 +1682,6 @@ async function loadParentBilling() {
 
   parentBillingPdfData = data;
   parentBillingPdfMonth = monthStart;
-  const pdfButton = document.getElementById("downloadParentBillingPdfButton");
   if (pdfButton) pdfButton.disabled = false;
 
   const euro = new Intl.NumberFormat("de-DE", {
