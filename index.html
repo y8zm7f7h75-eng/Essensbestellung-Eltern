@@ -2660,27 +2660,28 @@ async function loadAvailableMenuPlan() {
   }
   const selectionWeekStart = localDateISO(selectionDate);
 
-  let weeksQuery = window.appSupabase
+  const { data: week, error } = await window.appSupabase
     .from("meal_plan_weeks")
-    .select("id, week_start, order_cutoff_at, flyer_object_path")
-    .in("status", ["released", "completed"])
-    .gte("week_start", selectionWeekStart)
-    .order("week_start", { ascending: true })
-    .limit(1);
-
-  const { data: weeks, error } = await weeksQuery;
+    .select("id, week_start, status, order_cutoff_at, flyer_object_path")
+    .eq("week_start", selectionWeekStart)
+    .maybeSingle();
 
   if (error) {
     area.textContent = "Der Menüplan konnte nicht geladen werden: " + error.message;
     return;
   }
 
-  if (!weeks || weeks.length === 0) {
-    area.textContent = "Aktuell ist noch kein Menüplan freigegeben.";
+  if (!week || !["released", "completed"].includes(week.status)) {
+    const monday = new Date(selectionWeekStart + "T12:00:00");
+    const friday = new Date(monday);
+    friday.setDate(friday.getDate() + 4);
+    area.textContent =
+      "Für die Essenswoche " +
+      monday.toLocaleDateString("de-DE") + "–" +
+      friday.toLocaleDateString("de-DE") +
+      " ist aktuell kein freigegebener Menüplan verfügbar.";
     return;
   }
-
-  const week = weeks[0];
   const { data: menus, error: menuError } = await window.appSupabase
     .from("meal_plan_day_menus")
     .select("day_number, menu_number, dish_name")
