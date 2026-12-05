@@ -314,6 +314,13 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
       </div>
 
     </div>
+
+    <div id="parentCancellationArea" style="margin-top:24px;padding:12px;border-top:2px solid #dce7e3;">
+      <h3>Essen abbestellen</h3>
+      <p class="note">Blau bedeutet: Eine Abbestellung ist noch möglich. Rot bedeutet: Die Frist ist abgelaufen.</p>
+      <p class="note">Das Stornierungsportal schließt automatisch um 10:00 Uhr. Danach sind keine weiteren Abbestellungen für diesen Zeitraum möglich.</p>
+      <div id="parentCancellationList" aria-live="polite">Stornierungsmöglichkeiten werden geladen …</div>
+    </div>
   </div>
 
   <div id="parentBillingView" hidden>
@@ -2285,6 +2292,223 @@ async function loadParentOrders() {
   renderDays();
   renderAll();
 }
+function getParentCancellationWindow(mealDate, now) {
+  const monday = new Date(now);
+  monday.setHours(12, 0, 0, 0);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+
+  const mealDay = new Date(mealDate + "T12:00:00");
+  const mealMonday = new Date(mealDay);
+  mealMonday.setDate(mealMonday.getDate() - ((mealMonday.getDay() + 6) % 7));
+
+  const currentMonday = new Date(monday);
+  const nextMonday = new Date(monday);
+  nextMonday.setDate(nextMonday.getDate() + 7);
+
+  let opensAt;
+  let deadlineAt;
+
+  if (mealMonday.getTime() === currentMonday.getTime()) {
+    opensAt = new Date(currentMonday);
+    opensAt.setHours(0, 0, 0, 0);
+
+    deadlineAt = new Date(mealDay);
+    deadlineAt.setDate(deadlineAt.getDate() - 2);
+    deadlineAt.setHours(10, 0, 0, 0);
+  } else if (mealMonday.getTime() === nextMonday.getTime()) {
+    opensAt = new Date(currentMonday);
+    opensAt.setDate(opensAt.getDate() + 2);
+    opensAt.setHours(10, 30, 0, 0);
+
+    deadlineAt = new Date(currentMonday);
+    deadlineAt.setDate(deadlineAt.getDate() + 4);
+    deadlineAt.setHours(10, 0, 0, 0);
+  } else {
+    return null;
+  }
+
+  return { opensAt, deadlineAt };
+}
+
+async function loadParentCancellationArea() {
+  const area = document.getElementById("parentCancellationList");
+  if (!area || !parentAuthenticated || !window.appSupabase || children.length === 0) return;
+
+  area.textContent = "Stornierungsmöglichkeiten werden geladen …";
+
+  const now = new Date();
+  const monday = new Date(now);
+  monday.setHours(12, 0, 0, 0);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+
+  const endDate = new Date(monday);
+  endDate.setDate(endDate.getDate() + 11);
+
+  const firstDate = localDateISO(monday);
+  const lastDate = localDateISO(endDate);
+  const childIds = children.map(child => child.id);
+
+  const [ordersResult, requestsResult] = await Promise.all([
+    window.appSupabase
+      .from("meal_orders")
+      .select("id, child_id, meal_date, order_type, order_source, cancelled_at")
+      .in("child_id", childIds)
+      .gte("meal_date", firstDate)
+      .lte("meal_date", lastDate),
+    window.appSupabase.rpc("get_my_meal_cancellation_requests")
+  ]);
+
+  if (ordersResult.error) {
+    area.textContent = "Die Bestellungen für die Stornierungsübersicht konnten nicht geladen werden.";
+    return;
+  }
+
+  if (requestsResult.error) {
+    area.textContent = "Deine gespeicherten Stornierungswünsche konnten nicht geladen werden.";
+    return;
+  }
+
+  const childNames = new Map(children.map(child => [child.id, child.name]));
+  const requests = Array.isArray(requestsResult.data) ? requestsResult.data : [];
+  const requestByOrder = new Map(requests.map(request => [request.meal_order_id, request]));
+  const orders = Array.isArray(ordersResult.data) ? ordersResult.data : [];
+
+  const entries = [];
+
+  orders.forEach(order => {
+    if (order.order_source !== "parent" || order.order_type !== "meal") return;
+    if (order.cancelled_at) return;
+
+    const request = requestByOrder.get(order.id);
+    const window = getParentCancellationWindow(order.meal_date, now);
+    if (!window) return;
+
+    entries.push({
+      order,
+      request,
+      window,
+      childName: childNames.get(order.child_id) || "Kind"
+    });
+  });
+
+  requests.forEach(request => {
+    if (entries.some(entry => entry.order.id === request.meal_order_id)) return;
+    const window = getParentCancellationWindow(request.meal_date, now);
+    entries.push({
+      order: {
+        id: request.meal_order_id,
+        child_id: request.child_id,
+        meal_date: request.meal_date
+      },
+      request,
+      window,
+      childName: childNames.get(request.child_id) || "Kind"
+    });
+  });
+
+  entries.sort((a, b) =>
+    a.order.meal_date.localeCompare(b.order.meal_date) ||
+    a.childName.localeCompare(b.childName, "de")
+  );
+
+  area.replaceChildren();
+
+  if (entries.length === 0) {
+    const empty = document.createElement("p");
+    empty.textContent = "Für die aktuelle und die folgende Essenswoche liegen keine passenden Essen-Bestellungen vor.";
+    area.appendChild(empty);
+  }
+
+  const statusText = status => ({
+    open: "Wartet auf Betreuung",
+    confirmed: "Abbestellung bestätigt",
+    rejected: "Abbestellung abgelehnt"
+  }[status] || "Stornierungswunsch gespeichert");
+
+  entries.forEach(entry => {
+    const row = document.createElement("div");
+    row.style.padding = "10px";
+    row.style.marginBottom = "8px";
+    row.style.borderRadius = "10px";
+    row.style.border = "1px solid #cbd5d1";
+
+    const date = new Date(entry.order.meal_date + "T12:00:00");
+    const dateText = date.toLocaleDateString("de-DE", {
+      weekday: "long",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric"
+    });
+
+    const heading = document.createElement("strong");
+    heading.textContent = entry.childName + " – " + dateText + " – Essen (X)";
+    row.appendChild(heading);
+
+    const detail = document.createElement("p");
+    detail.className = "note";
+    detail.style.margin = "6px 0";
+    row.appendChild(detail);
+
+    if (entry.request) {
+      detail.textContent = statusText(entry.request.status);
+      row.style.background = entry.request.status === "open" ? "#fff7df" :
+        entry.request.status === "confirmed" ? "#e8f5e9" : "#fce8e6";
+    } else if (entry.window && now < entry.window.opensAt) {
+      detail.textContent = "Noch nicht geöffnet. Ab " +
+        entry.window.opensAt.toLocaleString("de-DE", {
+          weekday: "long",
+          day: "2-digit",
+          month: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit"
+        }) + " Uhr möglich.";
+      row.style.background = "#f2f4f3";
+    } else if (entry.window && now < entry.window.deadlineAt) {
+      detail.textContent = "Abbestellung möglich bis " +
+        entry.window.deadlineAt.toLocaleString("de-DE", {
+          weekday: "long",
+          day: "2-digit",
+          month: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit"
+        }) + " Uhr.";
+      row.style.background = "#e8f1ff";
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Essen abbestellen";
+      button.onclick = async () => {
+        if (!window.confirm("Möchtest du das Essen für " + entry.childName + " am " + dateText + " wirklich zur Abbestellung vormerken?")) return;
+        button.disabled = true;
+        button.textContent = "Wird vorgemerkt …";
+        const { error } = await window.appSupabase.rpc(
+          "request_meal_cancellation",
+          { p_order_id: entry.order.id }
+        );
+        if (error) {
+          detail.textContent = error.message || "Der Stornierungswunsch konnte nicht gespeichert werden.";
+          button.disabled = false;
+          button.textContent = "Erneut versuchen";
+          return;
+        }
+        await loadParentCancellationArea();
+      };
+      row.appendChild(button);
+    } else {
+      detail.textContent = "Die Stornierungsfrist ist abgelaufen.";
+      row.style.background = "#fdeaea";
+    }
+
+    area.appendChild(row);
+  });
+
+  if (!window.parentCancellationRefreshTimer) {
+    window.parentCancellationRefreshTimer = window.setInterval(() => {
+      if (parentAuthenticated) loadParentCancellationArea();
+    }, 15000);
+  }
+}
+
 async function loadCurrentWeekOrders() {
   const heading = document.getElementById("currentWeekHeading");
   const area = document.getElementById("currentWeekOrders");
