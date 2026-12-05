@@ -864,9 +864,10 @@ async function loadCareChildren() {
     return;
   }
 
-  const orderMap = {};
+  const ordersByChild = {};
   (selectedOrders || []).forEach(order => {
-    orderMap[order.child_id] = order;
+    if (!ordersByChild[order.child_id]) ordersByChild[order.child_id] = [];
+    ordersByChild[order.child_id].push(order);
   });
 
   const attendanceMap = {};
@@ -893,15 +894,18 @@ async function loadCareChildren() {
 
     const absentIds = new Set(careNotComing);
     const presentChildren = careChildren.filter(child => {
-      const order = orderMap[child.id];
-      return order &&
+      const childOrders = ordersByChild[child.id] || [];
+      return childOrders.some(order =>
         !order.cancelled_at &&
-        !absentIds.has(child.id) &&
-        (order.order_type === "meal" || order.order_type === "own_food");
+        (order.order_type === "meal" || order.order_type === "own_food")
+      ) && !absentIds.has(child.id);
     });
 
     presentChildren.forEach(child => {
-      const orderData = orderMap[child.id];
+      const activeOrders = (ordersByChild[child.id] || []).filter(order =>
+        !order.cancelled_at &&
+        (order.order_type === "meal" || order.order_type === "own_food")
+      );
       const row = document.createElement("div");
       row.className = "care-child-row";
 
@@ -976,9 +980,11 @@ async function loadCareChildren() {
 
       const order = document.createElement("span");
       order.className = "care-child-order";
-      order.textContent =
-        orderData.order_type === "meal" ? "X" :
-        orderData.order_source === "care_spontaneous" ? "sS" : "S";
+      const orderLabels = [...new Set(activeOrders.map(order =>
+        order.order_type === "meal" ? "X" :
+        order.order_source === "care_spontaneous" ? "sS" : "S"
+      ))];
+      order.textContent = orderLabels.join(" / ");
 
       const button = document.createElement("button");
       button.textContent = "Kommt nicht";
@@ -1014,7 +1020,7 @@ async function loadCareChildren() {
     }
 
     const cancelledOrders = careChildren.filter(child =>
-      orderMap[child.id] && Boolean(orderMap[child.id].cancelled_at)
+      (ordersByChild[child.id] || []).some(order => Boolean(order.cancelled_at))
     );
     const manualAbsences = careChildren.filter(child =>
       absentIds.has(child.id)
