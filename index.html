@@ -165,6 +165,28 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   font-size: 18px;
 }
 
+.cohort-blue { background: #e8f1ff; border-left: 5px solid #3978c5; }
+.cohort-green { background: #e8f5e9; border-left: 5px solid #388e3c; }
+.cohort-yellow { background: #fff8dc; border-left: 5px solid #d6a400; }
+.cohort-red { background: #fdebea; border-left: 5px solid #c94b45; }
+
+.care-child-name { display: inline-block; padding: 5px 8px; border-radius: 5px; }
+
+.admin-child-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1.4fr) minmax(100px, .7fr) minmax(110px, .8fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid #e5ece9;
+}
+.admin-child-row select { width: 100%; }
+.admin-child-row button { white-space: nowrap; }
+@media (max-width: 560px) {
+  .admin-child-row { grid-template-columns: 1fr 1fr; }
+  .admin-child-name { grid-column: 1 / -1; }
+}
+
 .care-not-coming-button {
   background: #e4eeea;
   color: #203d36;
@@ -377,6 +399,8 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 
   <button id="staffBillingTab" onclick="showStaffTab('billing')">Abrechnung</button>
 
+  <button id="staffChildrenTab" hidden onclick="showStaffTab('children')">Kinder verwalten</button>
+
 </div>
 
 <div id="staffDailyView">
@@ -548,6 +572,13 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 
 </div>
 
+<div id="staffChildrenView" hidden>
+  <h2>Kinder verwalten</h2>
+  <p class="note">Nur Admins können Schulklasse und Farbgruppe ändern. Beide Angaben müssen gemeinsam gespeichert werden.</p>
+  <div id="adminChildrenList">Kinder werden geladen …</div>
+  <p id="adminChildrenMessage" class="note" role="status"></p>
+</div>
+
 </div>
 
 </section>
@@ -699,6 +730,7 @@ function setStaffAccess(allowed, role = null) {
   staffAuthenticated = allowed;
   staffRole = allowed ? role : null;
   document.getElementById("adminSettings").hidden = !allowed || role !== "admin";
+  document.getElementById("staffChildrenTab").hidden = !allowed || role !== "admin";
 
   document.getElementById("careLogin").hidden = allowed || view !== "care";
   document.getElementById("parentLogoutButton").hidden = true;
@@ -846,7 +878,7 @@ async function loadCareChildren() {
 
   const { data, error } = await window.appSupabase
     .from("children")
-    .select("id, first_name, last_name, class_level")
+    .select("id, first_name, last_name, class_level, cohort_color")
     .eq("active", true)
     .order("class_level")
     .order("first_name");
@@ -910,7 +942,8 @@ async function loadCareChildren() {
   careChildren = (data || []).map(child => ({
     id: child.id,
     name: [child.first_name, child.last_name].filter(Boolean).join(" "),
-    classLevel: child.class_level
+    classLevel: child.class_level,
+    cohortColor: child.cohort_color
   }));
 
   function renderCareLists() {
@@ -932,6 +965,9 @@ async function loadCareChildren() {
       row.className = "care-child-row";
 
       const name = document.createElement("span");
+      name.className = "care-child-name" +
+        (["blue", "green", "yellow", "red"].includes(child.cohortColor)
+          ? " cohort-" + child.cohortColor : "");
       name.textContent = child.name +
         (child.classLevel ? " · Klasse " + child.classLevel : "");
 
@@ -1051,6 +1087,9 @@ async function loadCareChildren() {
       const row = document.createElement("div");
       row.className = "care-child-row";
       const label = document.createElement("span");
+      label.className = "care-child-name" +
+        (["blue", "green", "yellow", "red"].includes(child.cohortColor)
+          ? " cohort-" + child.cohortColor : "");
       label.textContent = child.name + " – St";
       row.appendChild(label);
       notComingArea.appendChild(row);
@@ -1060,6 +1099,9 @@ async function loadCareChildren() {
       const row = document.createElement("div");
       row.className = "care-child-row";
       const label = document.createElement("span");
+      label.className = "care-child-name" +
+        (["blue", "green", "yellow", "red"].includes(child.cohortColor)
+          ? " cohort-" + child.cohortColor : "");
       label.textContent = child.name + " – Kommt nicht";
       const button = document.createElement("button");
       button.textContent = "Da";
@@ -1925,11 +1967,188 @@ async function loadParentBilling() {
   document.getElementById("staffWeeklyView").hidden = tab !== "weekly";
   document.getElementById("staffMenuView").hidden = tab !== "menu";
   document.getElementById("staffBillingView").hidden = tab !== "billing";
+  document.getElementById("staffChildrenView").hidden = tab !== "children";
+  if (tab === "children") {
+    if (staffRole !== "admin") {
+      showStaffTab("daily");
+      return;
+    }
+    loadAdminChildren();
+  }
+  if (tab === "weekly") loadCareWeeklyList();
 
   document.getElementById("staffDailyTab").classList.toggle("active", tab === "daily");
   document.getElementById("staffWeeklyTab").classList.toggle("active", tab === "weekly");
   document.getElementById("staffMenuTab").classList.toggle("active", tab === "menu");
   document.getElementById("staffBillingTab").classList.toggle("active", tab === "billing");
+  document.getElementById("staffChildrenTab").classList.toggle("active", tab === "children");
+}
+
+async function loadAdminChildren() {
+  const area = document.getElementById("adminChildrenList");
+  const message = document.getElementById("adminChildrenMessage");
+  if (!area || !window.appSupabase || !staffAuthenticated || staffRole !== "admin") return;
+
+  area.textContent = "Kinder werden geladen …";
+  message.textContent = "";
+  const { data, error } = await window.appSupabase
+    .from("children")
+    .select("id, first_name, last_name, class_level, cohort_color")
+    .eq("active", true)
+    .order("last_name")
+    .order("first_name");
+
+  if (error) {
+    area.textContent = "Kinder konnten nicht geladen werden: " + error.message;
+    return;
+  }
+  area.innerHTML = "";
+  if (!data || data.length === 0) {
+    area.textContent = "Es sind keine aktiven Kinder vorhanden.";
+    return;
+  }
+
+  data.forEach(child => {
+    const row = document.createElement("div");
+    row.className = "admin-child-row";
+    const name = document.createElement("strong");
+    name.className = "admin-child-name";
+    name.textContent = [child.first_name, child.last_name].filter(Boolean).join(" ");
+
+    const classSelect = document.createElement("select");
+    classSelect.setAttribute("aria-label", "Schulklasse für " + name.textContent);
+    classSelect.innerHTML = '<option value="">Klasse wählen</option>' +
+      [1, 2, 3, 4].map(level => '<option value="' + level + '">' + level + '. Klasse</option>').join("");
+    if (child.class_level != null) classSelect.value = String(child.class_level);
+
+    const colorSelect = document.createElement("select");
+    colorSelect.setAttribute("aria-label", "Farbgruppe für " + name.textContent);
+    colorSelect.innerHTML = '<option value="">Farbgruppe wählen</option>' +
+      '<option value="blue">Blau</option><option value="green">Grün</option>' +
+      '<option value="yellow">Gelb</option><option value="red">Rot</option>';
+    if (child.cohort_color) colorSelect.value = child.cohort_color;
+
+    const save = document.createElement("button");
+    save.type = "button";
+    save.textContent = "Speichern";
+    const status = document.createElement("span");
+    status.className = "note";
+    status.setAttribute("role", "status");
+    save.onclick = async () => {
+      if (!staffAuthenticated || staffRole !== "admin") {
+        status.textContent = "Nur Admins dürfen diese Angaben ändern.";
+        return;
+      }
+      if (!classSelect.value || !colorSelect.value) {
+        status.textContent = "Bitte Klasse und Farbgruppe auswählen.";
+        return;
+      }
+      save.disabled = true;
+      status.textContent = "Wird gespeichert …";
+      const { data: updated, error: updateError } = await window.appSupabase
+        .from("children")
+        .update({
+          class_level: Number(classSelect.value),
+          cohort_color: colorSelect.value
+        })
+        .eq("id", child.id)
+        .select("id")
+        .maybeSingle();
+      save.disabled = false;
+      if (updateError || !updated) {
+        status.textContent = "Speichern fehlgeschlagen: " +
+          (updateError ? updateError.message : "Keine Berechtigung oder kein Datensatz geändert.");
+        return;
+      }
+      status.textContent = "Gespeichert.";
+      await loadCareChildren();
+    };
+    row.append(name, classSelect, colorSelect, save, status);
+    area.appendChild(row);
+  });
+}
+
+async function loadCareWeeklyList() {
+  const area = document.getElementById("weeklyList");
+  if (!area || !window.appSupabase || !staffAuthenticated) return;
+  area.textContent = "Wochenliste wird geladen …";
+
+  const today = new Date();
+  const monday = new Date(today);
+  monday.setHours(12, 0, 0, 0);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  if (today.getDay() === 0 || today.getDay() === 6) monday.setDate(monday.getDate() + 7);
+  const friday = new Date(monday);
+  friday.setDate(friday.getDate() + 4);
+  const firstDate = localDateISO(monday);
+  const lastDate = localDateISO(friday);
+
+  const { data: childRows, error: childError } = await window.appSupabase
+    .from("children")
+    .select("id, first_name, last_name, class_level, cohort_color")
+    .eq("active", true)
+    .order("class_level")
+    .order("first_name");
+  if (childError) {
+    area.textContent = "Kinder konnten nicht geladen werden: " + childError.message;
+    return;
+  }
+  const { data: orderRows, error: orderError } = await window.appSupabase
+    .from("meal_orders")
+    .select("child_id, meal_date, order_type, order_source, cancelled_at")
+    .gte("meal_date", firstDate)
+    .lte("meal_date", lastDate);
+  if (orderError) {
+    area.textContent = "Bestellungen konnten nicht geladen werden: " + orderError.message;
+    return;
+  }
+
+  const orderMap = {};
+  (orderRows || []).forEach(order => { orderMap[order.child_id + "_" + order.meal_date] = order; });
+  area.innerHTML = "";
+  const heading = document.createElement("h3");
+  heading.textContent = "Wochenliste · " + monday.toLocaleDateString("de-DE") +
+    "–" + friday.toLocaleDateString("de-DE");
+  area.appendChild(heading);
+
+  weekdays.forEach((day, index) => {
+    const date = new Date(monday);
+    date.setDate(date.getDate() + index);
+    const dateKey = localDateISO(date);
+    const title = document.createElement("h3");
+    title.textContent = day;
+    area.appendChild(title);
+    const table = document.createElement("table");
+    table.innerHTML = "<tr><th>Kind</th><th>Bestellung</th><th>Hinweis</th></tr>";
+    (childRows || []).forEach(child => {
+      const row = document.createElement("tr");
+      const nameCell = document.createElement("td");
+      const name = document.createElement("span");
+      name.className = "care-child-name" +
+        (["blue", "green", "yellow", "red"].includes(child.cohort_color)
+          ? " cohort-" + child.cohort_color : "");
+      name.textContent = [child.first_name, child.last_name].filter(Boolean).join(" ") +
+        (child.class_level ? " · Klasse " + child.class_level : "");
+      nameCell.appendChild(name);
+      const orderCell = document.createElement("td");
+      const hintCell = document.createElement("td");
+      const order = orderMap[child.id + "_" + dateKey];
+      if (!order) {
+        orderCell.textContent = "–";
+        hintCell.textContent = "–";
+      } else if (order.cancelled_at) {
+        orderCell.textContent = order.order_type === "meal" ? "X→St" : "St";
+        hintCell.textContent = "Storniert";
+      } else {
+        orderCell.textContent = order.order_type === "meal" ? "X" :
+          order.order_source === "care_spontaneous" ? "sS" : "S";
+        hintCell.textContent = "–";
+      }
+      row.append(nameCell, orderCell, hintCell);
+      table.appendChild(row);
+    });
+    area.appendChild(table);
+  });
 }
 
 async function loadAllergyChanges() {
