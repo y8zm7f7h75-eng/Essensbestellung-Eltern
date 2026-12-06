@@ -173,6 +173,13 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   white-space: nowrap;
 }
 
+.care-back-button {
+  padding: 2px 6px;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
 #careNotComingList {
   border: 2px solid #e6b27d;
   border-radius: 8px;
@@ -1055,7 +1062,8 @@ async function loadCareChildren() {
       const label = document.createElement("span");
       label.textContent = child.name + " – Kommt nicht";
       const button = document.createElement("button");
-      button.textContent = "Wieder da";
+      button.textContent = "Da";
+      button.className = "care-back-button";
       button.onclick = async () => {
         if (!confirm("Soll der Eintrag „Kommt nicht“ wirklich gelöscht werden?")) return;
 
