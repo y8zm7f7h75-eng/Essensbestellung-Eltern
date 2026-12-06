@@ -164,6 +164,14 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   font-weight: bold;
   font-size: 18px;
 }
+
+.care-not-coming-button {
+  background: #d97706;
+  color: white;
+  padding: 6px 9px;
+  font-size: 13px;
+  white-space: nowrap;
+}
   
 .care-daily-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 16px; align-items: start; }
 
@@ -771,6 +779,10 @@ async function loadCareChildren() {
   const todayDate = new Date(today + "T12:00:00");
   const weekStartDate = new Date(todayDate);
   weekStartDate.setDate(weekStartDate.getDate() - (weekStartDate.getDay() + 6) % 7);
+  // On Saturday/Sunday, the next Monday is the start of the upcoming meal week.
+  if (todayDate.getDay() === 0 || todayDate.getDay() === 6) {
+    weekStartDate.setDate(weekStartDate.getDate() + 7);
+  }
   const nextWeekEndDate = new Date(weekStartDate);
   nextWeekEndDate.setDate(nextWeekEndDate.getDate() + 11);
 
@@ -982,7 +994,8 @@ async function loadCareChildren() {
         orderData.order_source === "care_spontaneous" ? "sS" : "S";
 
       const button = document.createElement("button");
-      button.textContent = "Kommt nicht";
+      button.className = "care-not-coming-button";
+      button.textContent = "Fehlt";
       button.onclick = async () => {
         const { error: insertError } = await window.appSupabase
           .from("care_day_status")
