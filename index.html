@@ -2742,7 +2742,8 @@ function renderAll() {
     );
 
     if (error) {
-      failedDays.push(day);
+      const detail = error.message || error.details || error.hint || "Unbekannter Fehler";
+      failedDays.push(day + ": " + detail);
     } else {
       savedDays.push(day);
     }
