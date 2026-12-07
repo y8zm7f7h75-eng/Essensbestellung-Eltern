@@ -225,11 +225,16 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 
 /* Drucklayout ausschließlich für den Wochenplan der Essensbestellung */
 .weekly-print-page { width: 100%; }
-.weekly-print-heading { margin: 0 0 4px; text-align: center; font-size: 11pt; }
+.weekly-print-heading-cell {
+  text-align: center !important;
+  font-size: 11pt !important;
+  font-weight: 700;
+  padding: 4px 2px !important;
+}
 .weekly-print-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .weekly-print-table th, .weekly-print-table td {
   border: 1px solid #59636b;
-  padding: 2px 2px;
+  padding: 3px 2px;
   text-align: center;
   vertical-align: middle;
 }
@@ -242,6 +247,7 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 .weekly-name-highlight .weekly-name-cell { background: #c9def8; }
 .weekly-name-highlight .weekly-day-cell { background: #fff; }
 .weekly-row-highlight td { background: #edf5ff; }
+.weekly-print-table tbody tr { break-inside: avoid; page-break-inside: avoid; }
 @page { size: A4 portrait; margin: 5mm; }
 @media print {
   body * { visibility: hidden !important; }
@@ -260,9 +266,10 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   #weeklyList { width: 100% !important; }
   .weekly-print-page { break-after: page; page-break-after: always; }
   .weekly-print-page:last-child { break-after: auto; page-break-after: auto; }
-  .weekly-print-table th, .weekly-print-table td { padding: 1.5px 1px; }
-  .weekly-first-name { font-size: 8.5pt; }
-  .weekly-last-name { font-size: 7pt; }
+  .weekly-print-table th, .weekly-print-table td { padding: 3px 2px; }
+  .weekly-print-heading-cell { font-size: 11pt !important; }
+  .weekly-first-name { font-size: 9pt; }
+  .weekly-last-name { font-size: 7.5pt; }
   .weekly-day-cell { font-size: 11pt; }
   .weekly-name-cell { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .weekly-name-highlight .weekly-name-cell,
@@ -2181,11 +2188,6 @@ async function loadCareWeeklyList() {
     const pageElement = document.createElement("section");
     pageElement.className = "weekly-print-page" + (pageIndex === 1 ? " weekly-print-page-second" : "");
 
-    const heading = document.createElement("h3");
-    heading.className = "weekly-print-heading";
-    heading.textContent = "Wochenplan · " + dateHeading;
-    pageElement.appendChild(heading);
-
     const table = document.createElement("table");
     table.className = "weekly-print-table";
     const colgroup = document.createElement("colgroup");
@@ -2197,6 +2199,14 @@ async function loadCareWeeklyList() {
     table.appendChild(colgroup);
 
     const thead = document.createElement("thead");
+    const titleRow = document.createElement("tr");
+    const titleCell = document.createElement("th");
+    titleCell.colSpan = 7;
+    titleCell.className = "weekly-print-heading-cell";
+    titleCell.textContent = "Wochenplan · " + dateHeading;
+    titleRow.appendChild(titleCell);
+    thead.appendChild(titleRow);
+
     const headerRow = document.createElement("tr");
     const leftHeader = document.createElement("th");
     leftHeader.textContent = "";
@@ -2225,9 +2235,6 @@ async function loadCareWeeklyList() {
         red: "#bd5b58"
       };
       row.style.setProperty("--weekly-cohort-color", cohortColors[child.cohort_color] || "#718096");
-      const rowHeightMm = Math.max(4.5, Math.min(7.5, 270 / Math.max(1, page.children.length)));
-      row.style.height = rowHeightMm.toFixed(2) + "mm";
-
       const makeNameCell = () => {
         const cell = document.createElement("td");
         cell.className = "weekly-name-cell";
