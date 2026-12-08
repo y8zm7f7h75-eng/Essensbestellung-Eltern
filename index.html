@@ -165,12 +165,22 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   font-size: 18px;
 }
 
-.care-spontaneous-button {
-  padding: 3px 7px;
-  margin: 0 2px;
+.weekly-ss-button {
+  padding: 3px 6px;
+  margin: 0;
   font-size: 11px;
   line-height: 1.2;
   min-width: 30px;
+}
+.care-comes-extra {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 2px solid #388e3c;
+  border-radius: 7px;
+  color: #246b2b;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .cohort-blue { background: #e8f1ff; border-left: 5px solid #3978c5; }
@@ -279,6 +289,7 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   .weekly-first-name { font-size: 9pt; }
   .weekly-last-name { font-size: 7.5pt; }
   .weekly-day-cell { font-size: 11pt; }
+  .weekly-ss-button { display: none !important; }
   .weekly-name-cell { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .weekly-name-highlight .weekly-name-cell,
   .weekly-row-highlight td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
@@ -1039,40 +1050,7 @@ async function loadCareChildren() {
     cohortColor: child.cohort_color
   }));
 
-  async function saveCareSpontaneous(child) {
-    const confirmed = confirm("Für " + child.name + " sS eintragen?");
-    if (!confirmed) return;
-
-    const { error: saveError } = await window.appSupabase.rpc(
-      "save_care_spontaneous_own_food",
-      {
-        p_child_id: child.id,
-        p_meal_date: selectedDate
-      }
-    );
-
-    if (saveError) {
-      alert("sS konnte nicht eingetragen werden: " + saveError.message);
-      return;
-    }
-
-    await loadCareChildren();
-  }
-
-  function createCareSpontaneousButton(child) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "care-spontaneous-button";
-    button.textContent = "sS";
-    button.title = "Spontanes Eigenessen eintragen";
-    button.setAttribute("aria-label", "sS für " + child.name + " eintragen");
-    button.onclick = () => saveCareSpontaneous(child).catch(error =>
-      alert("sS konnte nicht eingetragen werden: " + error.message)
-    );
-    return button;
-  }
-
-  function renderCareLists() {
+old daily sS helpers  function renderCareLists() {
     area.innerHTML = "";
     notComingArea.innerHTML = "";
 
@@ -1168,6 +1146,14 @@ async function loadCareChildren() {
         orderData.order_type === "meal" ? "X" :
         orderData.order_source === "care_spontaneous" ? "sS" : "S";
 
+      const comesExtra = orderData.order_source === "care_spontaneous"
+        ? document.createElement("span")
+        : null;
+      if (comesExtra) {
+        comesExtra.className = "care-comes-extra";
+        comesExtra.textContent = "kommt dazu";
+      }
+
       const button = document.createElement("button");
       button.className = "care-not-coming-button";
       button.textContent = "Fehlt";
@@ -1193,29 +1179,13 @@ async function loadCareChildren() {
 
       row.appendChild(name);
       row.appendChild(order);
+      if (comesExtra) row.appendChild(comesExtra);
       row.appendChild(checkbox);
       row.appendChild(button);
       area.appendChild(row);
     });
 
-    const noOrderChildren = careChildren.filter(child =>
-      !orderMap[child.id] && !absentIds.has(child.id)
-    );
-    noOrderChildren.forEach(child => {
-      const row = document.createElement("div");
-      row.className = "care-child-row";
-      const label = document.createElement("span");
-      label.className = "care-child-name" +
-        (["blue", "green", "yellow", "red"].includes(child.cohortColor)
-          ? " cohort-" + child.cohortColor : "");
-      label.textContent = child.name +
-        (child.classLevel ? " · Klasse " + child.classLevel : "");
-      row.appendChild(label);
-      row.appendChild(createCareSpontaneousButton(child));
-      area.appendChild(row);
-    });
-
-    if (presentChildren.length === 0 && noOrderChildren.length === 0) {
+    if (presentChildren.length === 0) {
       area.textContent = "Für diesen Tag gibt es keine aktiven Essens- oder Eigenessen-Einträge.";
     }
 
@@ -1235,7 +1205,6 @@ async function loadCareChildren() {
           ? " cohort-" + child.cohortColor : "");
       label.textContent = child.name + " – St";
       row.appendChild(label);
-      row.appendChild(createCareSpontaneousButton(child));
       notComingArea.appendChild(row);
     });
 
@@ -2366,9 +2335,41 @@ async function loadCareWeeklyList() {
         const order = orderMap[child.id + "_" + dateKey];
         const cell = document.createElement("td");
         cell.className = "weekly-day-cell";
-        if (order && !order.cancelled_at && order.order_source !== "care_spontaneous") {
-          if (order.order_type === "meal") cell.textContent = "X";
-          else if (order.order_type === "own_food") cell.textContent = "S";
+        if (order && !order.cancelled_at) {
+          if (order.order_source === "care_spontaneous" && order.order_type === "own_food") {
+            cell.textContent = "sS";
+          } else if (order.order_type === "meal") {
+            cell.textContent = "X";
+          } else if (order.order_type === "own_food") {
+            cell.textContent = "S";
+          }
+        } else if (!order) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "weekly-ss-button";
+          button.textContent = "sS";
+          button.title = "Spontanes Eigenessen für " +
+            [child.first_name, child.last_name].filter(Boolean).join(" ") +
+            " am " + date.toLocaleDateString("de-DE") + " eintragen";
+          button.setAttribute("aria-label", button.title);
+          button.onclick = async () => {
+            const childName = [child.first_name, child.last_name].filter(Boolean).join(" ");
+            const dateLabel = date.toLocaleDateString("de-DE");
+            if (!confirm("Für " + childName + " am " + dateLabel + " sS eintragen?")) return;
+            button.disabled = true;
+            const { error: saveError } = await window.appSupabase.rpc(
+              "save_care_spontaneous_own_food",
+              { p_child_id: child.id, p_meal_date: dateKey }
+            );
+            if (saveError) {
+              alert("sS konnte nicht eingetragen werden: " + saveError.message);
+              button.disabled = false;
+              return;
+            }
+            await loadCareWeeklyList();
+            await loadCareChildren();
+          };
+          cell.appendChild(button);
         }
         row.appendChild(cell);
       });
