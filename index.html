@@ -663,20 +663,6 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 
   <h2>Menüplan</h2>
 
-  <div id="adminSettings" hidden>
-    <h3>Bestelleinstellungen</h3>
-
-    <label for="price">Preis pro Essen (€)</label>
-    <input id="price" type="text" inputmode="decimal" autocomplete="off" value="3,90" style="width: 110px;"> <span>€</span>
-    <button onclick="updatePrice()">Preis für zukünftige Bestellungen ändern</button>
-    <p id="priceMessage" class="note"></p>
-
-    <label for="cutoff">Bestellschluss</label>
-    <input id="cutoff" type="datetime-local">
-    <button onclick="saveCutoff()">Bestellschluss festlegen</button>
-    <p id="cutoffMessage" class="note" role="status"></p>
-  </div>
-
   <div id="menuUpload">
 
     <h3>Menüplan vorbereiten</h3>
@@ -747,6 +733,21 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   <p id="supplierOrderMessage" class="note" role="status"></p>
 
   <div id="supplierOrderPreview"></div>
+
+  <hr>
+  <div id="adminSettings" hidden>
+    <h3>Bestelleinstellungen</h3>
+
+    <label for="price">Preis pro Essen (€)</label>
+    <input id="price" type="text" inputmode="decimal" autocomplete="off" value="3,90" style="width: 110px;"> <span>€</span>
+    <button onclick="updatePrice()">Preis für zukünftige Bestellungen ändern</button>
+    <p id="priceMessage" class="note"></p>
+
+    <label for="cutoff">Bestellschluss</label>
+    <input id="cutoff" type="datetime-local">
+    <button onclick="saveCutoff()">Bestellschluss festlegen</button>
+    <p id="cutoffMessage" class="note" role="status"></p>
+  </div>
  </div>   
 
 <div id="staffBillingView" hidden>
