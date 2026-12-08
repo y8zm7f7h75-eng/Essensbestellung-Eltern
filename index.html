@@ -150,6 +150,32 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
 #menuPreview { max-width: 100%; margin-top: 12px; border-radius: 8px; }
 
+.parent-welcome {
+  margin: 22px 0;
+  padding: 18px;
+  border: 1px solid #f1dfd0;
+  border-radius: 18px;
+  text-align: center;
+  background: linear-gradient(135deg, #fff1cf 0%, #fce4ec 48%, #e0f2fe 100%);
+}
+.parent-welcome h2 {
+  margin: 0 0 8px;
+  color: #315b75;
+  font-size: 25px;
+}
+.parent-welcome p {
+  margin: 8px 0 0;
+  color: #526779;
+  line-height: 1.45;
+}
+.parent-welcome-art {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+  margin: 8px auto 10px;
+}
+
 table { width: 100%; border-collapse: collapse; }
 
 th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
@@ -402,6 +428,34 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 
   </div>
 
+  <div id="parentWelcome" class="parent-welcome">
+    <h2>Mittagessen bestellen</h2>
+    <svg class="parent-welcome-art" viewBox="0 0 420 220" role="img" aria-label="Bunte Illustration mit einem Teller voller Mittagessen, Gemüse und Obst">
+      <rect x="8" y="8" width="404" height="204" rx="26" fill="#ffffff" opacity=".72"/>
+      <circle cx="350" cy="48" r="22" fill="#ffd166"/>
+      <path d="M34 166 Q80 116 126 166" fill="none" stroke="#91c9a8" stroke-width="12" stroke-linecap="round"/>
+      <path d="M45 145 Q28 119 58 112 Q76 137 45 145Z" fill="#65ad78"/>
+      <path d="M78 148 Q78 115 108 120 Q108 149 78 148Z" fill="#8bcf8b"/>
+      <ellipse cx="213" cy="126" rx="105" ry="70" fill="#d9e7ef"/>
+      <ellipse cx="213" cy="120" rx="91" ry="59" fill="#ffffff"/>
+      <ellipse cx="213" cy="119" rx="73" ry="43" fill="#f7d9a8"/>
+      <path d="M166 112 C185 78 237 83 255 112 C236 144 185 147 166 112Z" fill="#f2a541"/>
+      <path d="M174 103 C195 88 224 91 245 111 M180 119 C201 103 225 108 239 126 M190 132 C208 120 225 121 236 133" fill="none" stroke="#fff1c9" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="169" cy="87" r="13" fill="#e76f51"/>
+      <path d="M169 73 Q168 62 180 65 Q178 76 169 73Z" fill="#4d9b61"/>
+      <circle cx="255" cy="88" r="11" fill="#82bd72"/>
+      <circle cx="273" cy="133" r="9" fill="#e76f51"/>
+      <path d="M308 157 Q328 118 348 157 Q328 181 308 157Z" fill="#f4a261"/>
+      <path d="M327 132 Q319 116 335 111 Q344 126 327 132Z" fill="#68a96f"/>
+      <path d="M80 65 Q92 42 108 65 Q92 88 80 65Z" fill="#f4a261"/>
+      <path d="M108 65 Q120 42 136 65 Q120 88 108 65Z" fill="#e76f51"/>
+      <path d="M93 54 Q108 36 123 54" fill="none" stroke="#68a96f" stroke-width="5" stroke-linecap="round"/>
+      <path d="M365 135 l8 -14 l8 14 l-8 14Z" fill="#8ecae6"/>
+      <path d="M55 45 l5 10 l11 2 l-11 4 l-5 10 l-4 -10 l-11 -4 l11 -2Z" fill="#f4a261"/>
+    </svg>
+    <p>Schön, dass du da bist! Melde dich an, um die Essensbestellung deiner Familie zu öffnen.</p>
+  </div>
+
   <div id="careLogin" hidden>
 
     <h3>Anmeldung Betreuung</h3>
@@ -426,7 +480,7 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 
 
 
-<section id="parentSection">
+<section id="parentSection" hidden>
 
   <div class="tabs">
 
@@ -902,7 +956,9 @@ function clearParentBilling() {
 
 function setParentAccess(allowed) {
   parentAuthenticated = allowed;
-  document.getElementById("parentLogin").hidden = allowed;
+  document.getElementById("parentLogin").hidden = allowed || view !== "parent";
+  document.getElementById("parentWelcome").hidden = allowed || view !== "parent";
+  document.getElementById("parentSection").hidden = !allowed || view !== "parent";
   document.getElementById("parentTools").hidden = !allowed;
   document.getElementById("parentLogoutButton").hidden = !allowed || view !== "parent";
   document.getElementById("staffLogoutButton").hidden = true;
@@ -1599,7 +1655,7 @@ async function loginParent() {
 }
 
 async function logoutParent() {
-  // Clear private billing information before waiting for the network sign-out.
+  // Hide the complete family area immediately and clear private data from the DOM.
   parentUserId = null;
   parentCanViewBilling = false;
   clearParentBilling();
@@ -1609,11 +1665,28 @@ async function logoutParent() {
   document.getElementById("parentOrderTab").classList.add("active");
   document.getElementById("parentBillingTab").classList.remove("active");
   setParentAccess(false);
+
   childMedicationReminderMap = {};
   parentMedicationLoadError = null;
-  if (window.appSupabase) await window.appSupabase.auth.signOut();
-  children = demoChildren.slice();
+  childAllergyMap = {};
+  mealVariants = [];
+  children = [];
+  orders = {};
+  cancellations = {};
+  savedOrderSnapshots = {};
+  orderConflictDays = {};
+  activeMealWeek = null;
+
+  document.getElementById("menuArea").replaceChildren();
+  document.getElementById("currentWeekHeading").textContent = "";
+  document.getElementById("currentWeekOrders").replaceChildren();
+  document.getElementById("parentCancellationList").replaceChildren();
+  document.getElementById("orderWeekHeading").textContent = "";
+  document.getElementById("deadline").textContent = "";
+  document.getElementById("saveMessage").textContent = "";
   fillChildSelects();
+
+  if (window.appSupabase) await window.appSupabase.auth.signOut();
   document.getElementById("parentPassword").value = "";
   document.getElementById("parentAuthMessage").textContent =
     "Du bist abgemeldet. Für die Bestellung bitte erneut anmelden.";
@@ -2005,9 +2078,12 @@ function showView(which) {
   document.getElementById("careTab").classList.toggle("active", which === "care");
 
   document.getElementById("careSection").hidden = which !== "care";
-  document.getElementById("parentSection").hidden = which !== "parent";
+  document.getElementById("parentSection").hidden =
+    which !== "parent" || !parentAuthenticated;
 
   document.getElementById("parentLogin").hidden =
+    parentAuthenticated || which !== "parent";
+  document.getElementById("parentWelcome").hidden =
     parentAuthenticated || which !== "parent";
 
     document.getElementById("careLogin").hidden =
