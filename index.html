@@ -760,6 +760,8 @@ let attendanceRealtimeChannel = null;
 
 let parentAuthenticated = false;
 let parentCanViewBilling = false;
+let parentUserId = null;
+let parentBillingRequestId = 0;
 let parentBillingPdfData = null;
 let parentBillingPdfMonth = null;
 let mealVariants = [];
@@ -799,6 +801,25 @@ function setStaffAccess(allowed, role = null) {
   }
 }
 
+function clearParentBilling() {
+  // Invalidate every billing request that may still be in flight.
+  parentBillingRequestId++;
+  parentBillingPdfData = null;
+  parentBillingPdfMonth = null;
+
+  const status = document.getElementById("monthlyStatus");
+  const summary = document.getElementById("monthlySummary");
+  const details = document.getElementById("monthlyDetails");
+  const heading = document.getElementById("billingMonthHeading");
+  const pdfButton = document.getElementById("downloadParentBillingPdfButton");
+
+  if (status) status.textContent = "Abrechnung wird geladen …";
+  if (summary) summary.replaceChildren();
+  if (details) details.replaceChildren();
+  if (heading) heading.textContent = "Monatsabrechnung";
+  if (pdfButton) pdfButton.disabled = true;
+}
+
 function setParentAccess(allowed) {
   parentAuthenticated = allowed;
   document.getElementById("parentLogin").hidden = allowed;
@@ -817,6 +838,8 @@ function fillChildSelects() {
 }
 
 async function loadParentChildren(user) {
+  clearParentBilling();
+  parentUserId = user?.id || null;
   if (!user || !window.appSupabase) return false;
    
 
@@ -826,7 +849,12 @@ async function loadParentChildren(user) {
     .eq("user_id", user.id)
     .maybeSingle();
 
-  if (membershipError || !membership) return false;
+  if (membershipError || !membership) {
+    parentUserId = null;
+    parentCanViewBilling = false;
+    clearParentBilling();
+    return false;
+  }
   parentCanViewBilling = membership.can_view_billing === true;
   document.getElementById("parentBillingTab").hidden = !parentCanViewBilling;
 
@@ -838,6 +866,9 @@ async function loadParentChildren(user) {
     .order("first_name");
 
   if (childrenError) {
+    parentUserId = null;
+    parentCanViewBilling = false;
+    clearParentBilling();
     document.getElementById("parentAuthMessage").textContent =
       "Die Kinder konnten nicht geladen werden. Bitte Betreuung informieren.";
     return false;
@@ -1395,8 +1426,17 @@ async function loginParent() {
 }
 
 async function logoutParent() {
-  if (window.appSupabase) await window.appSupabase.auth.signOut();
+  // Clear private billing information before waiting for the network sign-out.
+  parentUserId = null;
+  parentCanViewBilling = false;
+  clearParentBilling();
+  document.getElementById("parentBillingTab").hidden = true;
+  document.getElementById("parentOrderView").hidden = false;
+  document.getElementById("parentBillingView").hidden = true;
+  document.getElementById("parentOrderTab").classList.add("active");
+  document.getElementById("parentBillingTab").classList.remove("active");
   setParentAccess(false);
+  if (window.appSupabase) await window.appSupabase.auth.signOut();
   children = demoChildren.slice();
   fillChildSelects();
   document.getElementById("parentPassword").value = "";
@@ -1771,6 +1811,8 @@ async function loadParentBilling() {
   const summary = document.getElementById("monthlySummary");
   const details = document.getElementById("monthlyDetails");
   const heading = document.getElementById("billingMonthHeading");
+  const requestedUserId = parentUserId;
+  const requestId = ++parentBillingRequestId;
   parentBillingPdfData = null;
   parentBillingPdfMonth = null;
   const pdfButton = document.getElementById("downloadParentBillingPdfButton");
@@ -1780,7 +1822,7 @@ async function loadParentBilling() {
   summary.replaceChildren();
   details.replaceChildren();
 
-  if (!parentAuthenticated || !window.appSupabase) {
+  if (!parentAuthenticated || !requestedUserId || !window.appSupabase) {
     status.textContent = "Bitte zuerst als Elternteil anmelden.";
     return;
   }
@@ -1796,6 +1838,15 @@ async function loadParentBilling() {
     "get_monthly_billing",
     { p_month: monthStart }
   );
+
+  // A response for a previous account must never update the current screen.
+  if (
+    requestId !== parentBillingRequestId ||
+    !parentAuthenticated ||
+    parentUserId !== requestedUserId
+  ) {
+    return;
+  }
 
   if (error || !data) {
     status.textContent = "Die Monatsabrechnung konnte nicht geladen werden. " +
