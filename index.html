@@ -165,6 +165,14 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   font-size: 18px;
 }
 
+.care-spontaneous-button {
+  padding: 3px 7px;
+  margin: 0 2px;
+  font-size: 11px;
+  line-height: 1.2;
+  min-width: 30px;
+}
+
 .cohort-blue { background: #e8f1ff; border-left: 5px solid #3978c5; }
 .cohort-green { background: #e8f5e9; border-left: 5px solid #388e3c; }
 .cohort-yellow { background: #fff8dc; border-left: 5px solid #d6a400; }
@@ -1031,6 +1039,39 @@ async function loadCareChildren() {
     cohortColor: child.cohort_color
   }));
 
+  async function saveCareSpontaneous(child) {
+    const confirmed = confirm("Für " + child.name + " sS eintragen?");
+    if (!confirmed) return;
+
+    const { error: saveError } = await window.appSupabase.rpc(
+      "save_care_spontaneous_own_food",
+      {
+        p_child_id: child.id,
+        p_meal_date: selectedDate
+      }
+    );
+
+    if (saveError) {
+      alert("sS konnte nicht eingetragen werden: " + saveError.message);
+      return;
+    }
+
+    await loadCareChildren();
+  }
+
+  function createCareSpontaneousButton(child) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "care-spontaneous-button";
+    button.textContent = "sS";
+    button.title = "Spontanes Eigenessen eintragen";
+    button.setAttribute("aria-label", "sS für " + child.name + " eintragen");
+    button.onclick = () => saveCareSpontaneous(child).catch(error =>
+      alert("sS konnte nicht eingetragen werden: " + error.message)
+    );
+    return button;
+  }
+
   function renderCareLists() {
     area.innerHTML = "";
     notComingArea.innerHTML = "";
@@ -1157,7 +1198,24 @@ async function loadCareChildren() {
       area.appendChild(row);
     });
 
-    if (presentChildren.length === 0) {
+    const noOrderChildren = careChildren.filter(child =>
+      !orderMap[child.id] && !absentIds.has(child.id)
+    );
+    noOrderChildren.forEach(child => {
+      const row = document.createElement("div");
+      row.className = "care-child-row";
+      const label = document.createElement("span");
+      label.className = "care-child-name" +
+        (["blue", "green", "yellow", "red"].includes(child.cohortColor)
+          ? " cohort-" + child.cohortColor : "");
+      label.textContent = child.name +
+        (child.classLevel ? " · Klasse " + child.classLevel : "");
+      row.appendChild(label);
+      row.appendChild(createCareSpontaneousButton(child));
+      area.appendChild(row);
+    });
+
+    if (presentChildren.length === 0 && noOrderChildren.length === 0) {
       area.textContent = "Für diesen Tag gibt es keine aktiven Essens- oder Eigenessen-Einträge.";
     }
 
@@ -1177,6 +1235,7 @@ async function loadCareChildren() {
           ? " cohort-" + child.cohortColor : "");
       label.textContent = child.name + " – St";
       row.appendChild(label);
+      row.appendChild(createCareSpontaneousButton(child));
       notComingArea.appendChild(row);
     });
 
