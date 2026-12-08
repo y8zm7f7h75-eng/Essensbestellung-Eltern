@@ -2889,9 +2889,14 @@ function renderAll() {
       continue;
     }
 
-    const mealDate = mealDateForDay(day);
     const choice = selected(childId, day);
 
+    // Leere Auswahl bedeutet: vorhandene Bestellung unverändert lassen.
+    if (!choice) {
+      continue;
+    }
+
+    const mealDate = mealDateForDay(day);
     const orderType =
       choice === "X" ? "meal" :
       choice === "S" ? "own_food" :
