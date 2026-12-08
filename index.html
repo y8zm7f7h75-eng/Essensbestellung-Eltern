@@ -807,6 +807,7 @@ let orders = {};
 
 let cancellations = {};
 let savedOrderSnapshots = {};
+let orderConflictDays = {};
 let price = 3.90;
 
 let cutoff = nextWednesday();
@@ -1756,6 +1757,9 @@ button.className =
 
         button.onclick = () => {
   orders[key(child.id, day)] = value === "–" ? "" : value;
+  if (orderConflictDays[child.id]) {
+    delete orderConflictDays[child.id][day];
+  }
   renderDays();
   renderAll();
 };
@@ -1764,6 +1768,20 @@ button.className =
       });
 
       card.appendChild(row);
+
+      const conflictMessage = document.createElement("p");
+      conflictMessage.className = "note";
+      conflictMessage.setAttribute("role", "status");
+      conflictMessage.style.color = "#c62828";
+      conflictMessage.style.fontWeight = "700";
+      conflictMessage.style.marginTop = "4px";
+      conflictMessage.textContent =
+        orderConflictDays[child.id] && orderConflictDays[child.id][day]
+          ? "⚠ Dieser Tag ist bereits belegt."
+          : "";
+      if (conflictMessage.textContent) {
+        card.appendChild(conflictMessage);
+      }
     });
     const orderButton = document.createElement("button");
     orderButton.textContent = "Essensbestellung speichern";
@@ -2860,6 +2878,7 @@ function renderAll() {
   const savedDays = [];
   const failedDays = [];
   const skippedDays = [];
+  orderConflictDays[childId] = {};
 
   for (const day of weekdays) {
     if (isCancelled(childId, day)) {
@@ -2886,7 +2905,14 @@ function renderAll() {
 
     if (error) {
       const detail = error.message || error.details || error.hint || "Unbekannter Fehler";
-      failedDays.push(day + ": " + detail);
+      if (
+        choice &&
+        detail.toLowerCase().includes("diese bestellung darf nicht geändert werden")
+      ) {
+        orderConflictDays[childId][day] = true;
+      } else {
+        failedDays.push(day + ": " + detail);
+      }
     } else {
       savedDays.push(day);
     }
@@ -2915,6 +2941,7 @@ savedDays.forEach(day => {
   }
 
   message.textContent = result || "Es gab nichts zu speichern.";
+  renderDays();
   renderAll();
 }
   
@@ -2922,6 +2949,7 @@ async function loadParentOrders() {
   orders = {};
   cancellations = {};
   savedOrderSnapshots = {};
+  orderConflictDays = {};
 
   if (!window.appSupabase || !activeMealWeek || children.length === 0) {
     return;
