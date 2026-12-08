@@ -1736,10 +1736,11 @@ function renderDays() {
       const row = document.createElement("div");
       row.className = "day";
 
+      const dayLabel = document.createElement("div");
       const name = document.createElement("strong");
       name.textContent = day;
       name.style.display = "block";
-      card.appendChild(name);
+      dayLabel.appendChild(name);
 
       const conflictMessage = document.createElement("p");
       conflictMessage.className = "note";
@@ -1752,8 +1753,9 @@ function renderDays() {
           ? "⚠ Dieser Tag ist bereits belegt."
           : "";
       if (conflictMessage.textContent) {
-        card.appendChild(conflictMessage);
+        dayLabel.appendChild(conflictMessage);
       }
+      row.appendChild(dayLabel);
 
     ["X", "S", "–"].forEach(value => {
         const button = document.createElement("button");
