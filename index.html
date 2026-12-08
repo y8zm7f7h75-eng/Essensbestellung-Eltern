@@ -134,6 +134,18 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
 .note { font-size: 13px; color: #536761; }
 
+.unsaved-order {
+  display: block;
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border: 2px solid #d97706;
+  border-radius: 8px;
+  background: #fff3cd;
+  color: #7c3f00;
+  font-size: 15px;
+  font-weight: 700;
+}
+
 .warning { color: #9a3d32; font-weight: bold; }
 
 #menuPreview { max-width: 100%; margin-top: 12px; border-radius: 8px; }
@@ -1809,7 +1821,8 @@ const unchanged = weekdays.every(day =>
 if (hasSavedOrder && unchanged) {
   orderMessage.textContent = "✓ Bestellung gespeichert";
 } else if (hasSavedOrder && !unchanged) {
-  orderMessage.textContent = "Änderungen noch nicht gespeichert.";
+  orderMessage.className = "note unsaved-order";
+  orderMessage.textContent = "⚠️ Änderungen noch nicht gespeichert";
 }
 
 card.appendChild(orderMessage);
