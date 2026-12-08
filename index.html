@@ -201,6 +201,12 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   font-weight: 400;
   color: #465563;
 }
+.weekly-medication-flag {
+  display: inline-block;
+  margin-left: 3px;
+  color: #b45309;
+  font-weight: 900;
+}
 .care-comes-extra {
   display: inline-block;
   padding: 2px 6px;
@@ -837,6 +843,8 @@ let parentBillingPdfData = null;
 let parentBillingPdfMonth = null;
 let mealVariants = [];
 let childAllergyMap = {};
+let childMedicationReminderMap = {};
+let parentMedicationLoadError = null;
 
 const weekdays = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag"];
 
@@ -953,6 +961,7 @@ async function loadParentChildren(user) {
   }));
 
   await loadParentAllergyData();
+  await loadParentMedicationReminders();
   setParentAccess(true);
   fillChildSelects();
 
@@ -1399,6 +1408,72 @@ async function loadParentAllergyData() {
   });
 }
 
+async function loadParentMedicationReminders() {
+  childMedicationReminderMap = {};
+  parentMedicationLoadError = null;
+
+  if (!window.appSupabase || children.length === 0) return;
+
+  const { data, error } = await window.appSupabase
+    .from("child_medication_reminders")
+    .select("child_id, enabled")
+    .in("child_id", children.map(child => child.id));
+
+  if (error) {
+    parentMedicationLoadError = error.message;
+    document.getElementById("parentAuthMessage").textContent =
+      "Medikamentenerinnerungen konnten nicht geladen werden. Bitte Betreuung informieren.";
+    return;
+  }
+
+  (data || []).forEach(row => {
+    childMedicationReminderMap[row.child_id] = row.enabled === true;
+  });
+}
+
+async function saveChildMedicationReminder(childId, card) {
+  const checkbox = card.querySelector("[data-medication-reminder]");
+  const message = card.querySelector("[data-medication-status]");
+
+  if (!parentAuthenticated || !childId || !window.appSupabase || !checkbox) {
+    message.textContent = "Bitte zuerst als Elternteil anmelden.";
+    return;
+  }
+
+  if (parentMedicationLoadError) {
+    message.textContent = "Die bisherige Einstellung konnte nicht geladen werden. Bitte zuerst die Betreuung informieren.";
+    checkbox.checked = childMedicationReminderMap[childId] === true;
+    return;
+  }
+
+  const button = card.querySelector("[data-medication-save]");
+  button.disabled = true;
+  checkbox.disabled = true;
+  message.textContent = "Medikamentenerinnerung wird gespeichert …";
+
+  const { error } = await window.appSupabase.rpc(
+    "save_child_medication_reminder",
+    {
+      p_child_id: childId,
+      p_enabled: checkbox.checked
+    }
+  );
+
+  button.disabled = false;
+  checkbox.disabled = false;
+
+  if (error) {
+    checkbox.checked = childMedicationReminderMap[childId] === true;
+    message.textContent = "Speichern nicht möglich. Bitte Betreuung informieren.";
+    return;
+  }
+
+  childMedicationReminderMap[childId] = checkbox.checked;
+  message.textContent = checkbox.checked
+    ? "Erinnerung wurde aktiviert."
+    : "Erinnerung wurde ausgeschaltet.";
+}
+
 function renderAllergySettings(childId, area) {
   area.innerHTML = "";
   const selectedIds = childAllergyMap[childId] || [];
@@ -1534,6 +1609,8 @@ async function logoutParent() {
   document.getElementById("parentOrderTab").classList.add("active");
   document.getElementById("parentBillingTab").classList.remove("active");
   setParentAccess(false);
+  childMedicationReminderMap = {};
+  parentMedicationLoadError = null;
   if (window.appSupabase) await window.appSupabase.auth.signOut();
   children = demoChildren.slice();
   fillChildSelects();
@@ -1764,6 +1841,56 @@ function renderDays() {
     card.appendChild(allergyMessage);
 
     renderAllergySettings(child.id, allergyArea);
+
+    const medicationHeading = document.createElement("h4");
+    medicationHeading.textContent = "Medikamentenerinnerung";
+    card.appendChild(medicationHeading);
+
+    const medicationNote = document.createElement("p");
+    medicationNote.className = "note";
+    medicationNote.textContent =
+      "Bitte aktivieren, wenn das Kind vor dem Essen ein Medikament erhalten soll. Es werden keine Medikamentendaten gespeichert.";
+    card.appendChild(medicationNote);
+
+    const medicationLabel = document.createElement("label");
+    medicationLabel.style.fontWeight = "normal";
+    medicationLabel.style.display = "flex";
+    medicationLabel.style.alignItems = "center";
+    medicationLabel.style.gap = "8px";
+
+    const medicationCheckbox = document.createElement("input");
+    medicationCheckbox.type = "checkbox";
+    medicationCheckbox.setAttribute("data-medication-reminder", "true");
+    medicationCheckbox.checked = childMedicationReminderMap[child.id] === true;
+    medicationCheckbox.disabled =
+      !parentAuthenticated || !!parentMedicationLoadError;
+    medicationCheckbox.style.margin = "0";
+
+    medicationLabel.append(
+      medicationCheckbox,
+      document.createTextNode("Medikament vor dem Essen")
+    );
+    card.appendChild(medicationLabel);
+
+    const medicationButton = document.createElement("button");
+    medicationButton.type = "button";
+    medicationButton.textContent = "Erinnerung speichern";
+    medicationButton.setAttribute("data-medication-save", "true");
+    medicationButton.disabled =
+      !parentAuthenticated || !!parentMedicationLoadError;
+    medicationButton.onclick = () =>
+      saveChildMedicationReminder(child.id, card);
+    card.appendChild(medicationButton);
+
+    const medicationMessage = document.createElement("p");
+    medicationMessage.className = "note";
+    medicationMessage.setAttribute("role", "status");
+    medicationMessage.setAttribute("data-medication-status", "true");
+    if (parentMedicationLoadError) {
+      medicationMessage.textContent =
+        "Einstellung konnte nicht geladen werden. Bitte Betreuung informieren.";
+    }
+    card.appendChild(medicationMessage);
 
     const orderHeading = document.createElement("h4");
     orderHeading.textContent = "Essensbestellung";
@@ -2351,6 +2478,25 @@ async function loadCareWeeklyList() {
     }
   });
 
+  const childIds = (childRows || []).map(child => child.id);
+  let medicationReminderRows = [];
+  if (childIds.length) {
+    const { data, error: medicationError } = await window.appSupabase
+      .from("child_medication_reminders")
+      .select("child_id, enabled")
+      .in("child_id", childIds);
+    if (medicationError) {
+      area.textContent = "Medikamentenerinnerungen konnten nicht geladen werden: " + medicationError.message;
+      return;
+    }
+    medicationReminderRows = data || [];
+  }
+
+  const medicationReminderByChild = {};
+  medicationReminderRows.forEach(entry => {
+    medicationReminderByChild[entry.child_id] = entry.enabled === true;
+  });
+
   const { data: orderRows, error: orderError } = await window.appSupabase
     .from("meal_orders")
     .select("child_id, meal_date, order_type, order_source, cancelled_at")
@@ -2526,6 +2672,16 @@ async function loadCareWeeklyList() {
           };
           cell.appendChild(button);
         }
+
+        if (medicationReminderByChild[child.id] === true) {
+          const flag = document.createElement("span");
+          flag.className = "weekly-medication-flag";
+          flag.textContent = "!";
+          flag.title = "Medikament vor dem Essen";
+          flag.setAttribute("aria-label", "Medikament vor dem Essen");
+          cell.appendChild(flag);
+        }
+
         row.appendChild(cell);
       });
       row.appendChild(makeNameCell());
