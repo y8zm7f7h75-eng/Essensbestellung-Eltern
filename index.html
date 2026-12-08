@@ -1738,7 +1738,22 @@ function renderDays() {
 
       const name = document.createElement("strong");
       name.textContent = day;
-      row.appendChild(name);
+      name.style.display = "block";
+      card.appendChild(name);
+
+      const conflictMessage = document.createElement("p");
+      conflictMessage.className = "note";
+      conflictMessage.setAttribute("role", "status");
+      conflictMessage.style.color = "#c62828";
+      conflictMessage.style.fontWeight = "700";
+      conflictMessage.style.margin = "2px 0 6px";
+      conflictMessage.textContent =
+        orderConflictDays[child.id] && orderConflictDays[child.id][day]
+          ? "⚠ Dieser Tag ist bereits belegt."
+          : "";
+      if (conflictMessage.textContent) {
+        card.appendChild(conflictMessage);
+      }
 
     ["X", "S", "–"].forEach(value => {
         const button = document.createElement("button");
@@ -1768,20 +1783,6 @@ button.className =
       });
 
       card.appendChild(row);
-
-      const conflictMessage = document.createElement("p");
-      conflictMessage.className = "note";
-      conflictMessage.setAttribute("role", "status");
-      conflictMessage.style.color = "#c62828";
-      conflictMessage.style.fontWeight = "700";
-      conflictMessage.style.marginTop = "4px";
-      conflictMessage.textContent =
-        orderConflictDays[child.id] && orderConflictDays[child.id][day]
-          ? "⚠ Dieser Tag ist bereits belegt."
-          : "";
-      if (conflictMessage.textContent) {
-        card.appendChild(conflictMessage);
-      }
     });
     const orderButton = document.createElement("button");
     orderButton.textContent = "Essensbestellung speichern";
