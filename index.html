@@ -280,10 +280,19 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 .weekly-first-name { display: block; font-weight: 700; font-size: 9pt; line-height: 1.15; color: #17212b; }
 .weekly-last-name { display: block; font-size: 7.5pt; line-height: 1.1; color: #303943; }
 .weekly-day-cell { font-size: 12pt; font-weight: bold; color: #17212b; }
-.weekly-name-cell { border-left: 5px solid var(--weekly-cohort-color, #718096) !important; }
-.weekly-name-highlight .weekly-name-cell { background: #c9def8; }
-.weekly-name-highlight .weekly-day-cell { background: #fff; }
-.weekly-row-highlight td { background: #edf5ff; }
+.weekly-class-heading td {
+  background: var(--weekly-cohort-background, #eef2f6);
+  color: #17212b;
+  font-weight: 700;
+  text-align: left;
+  padding: 5px 7px;
+}
+.weekly-class-row td {
+  background: var(--weekly-row-background, #fff);
+}
+.weekly-class-row .weekly-name-cell {
+  border-left: 0 !important;
+}
 .weekly-print-table tbody tr { break-inside: avoid; page-break-inside: avoid; }
 @page { size: A4 portrait; margin: 5mm; }
 @media print {
@@ -309,9 +318,8 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   .weekly-last-name { font-size: 7.5pt; }
   .weekly-day-cell { font-size: 11pt; }
   .weekly-ss-button { display: none !important; }
-  .weekly-name-cell { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  .weekly-name-highlight .weekly-name-cell,
-  .weekly-row-highlight td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .weekly-class-heading td,
+  .weekly-class-row td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
 
 </style>
@@ -2370,16 +2378,41 @@ async function loadCareWeeklyList() {
     table.appendChild(thead);
 
     const tbody = document.createElement("tbody");
-    page.children.forEach((child, childIndex) => {
+    const cohortColors = {
+      blue: "#3978bd",
+      green: "#4b9461",
+      yellow: "#c5a52b",
+      red: "#bd5b58"
+    };
+    const cohortBackgrounds = {
+      blue: "#eaf2fc",
+      green: "#eaf5ec",
+      yellow: "#fff9df",
+      red: "#fbeceb"
+    };
+    let lastClassLevel = null;
+    let classRowIndex = 0;
+    page.children.forEach((child) => {
+      const classLevel = Number(child.class_level || 0);
+      if (classLevel !== lastClassLevel) {
+        const headingRow = document.createElement("tr");
+        headingRow.className = "weekly-class-heading";
+        headingRow.style.setProperty("--weekly-cohort-background", cohortBackgrounds[child.cohort_color] || "#eef2f6");
+        const headingCell = document.createElement("td");
+        headingCell.colSpan = 7;
+        headingCell.textContent = "Klasse " + classLevel;
+        headingRow.appendChild(headingCell);
+        tbody.appendChild(headingRow);
+        lastClassLevel = classLevel;
+        classRowIndex = 0;
+      }
       const row = document.createElement("tr");
-      row.className = childIndex % 2 === 0 ? "weekly-name-highlight" : "weekly-row-highlight";
-      const cohortColors = {
-        blue: "#3978bd",
-        green: "#4b9461",
-        yellow: "#c5a52b",
-        red: "#bd5b58"
-      };
-      row.style.setProperty("--weekly-cohort-color", cohortColors[child.cohort_color] || "#718096");
+      row.className = "weekly-class-row";
+      const rowBackground = classRowIndex % 2 === 0
+        ? (cohortBackgrounds[child.cohort_color] || "#f1f3f5")
+        : "#ffffff";
+      row.style.setProperty("--weekly-row-background", rowBackground);
+      classRowIndex++;
       const makeNameCell = () => {
         const cell = document.createElement("td");
         cell.className = "weekly-name-cell";
