@@ -220,6 +220,13 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   white-space: nowrap;
 }
 
+#careComesExtraList {
+  border: 2px solid #388e3c;
+  border-radius: 8px;
+  padding: 8px;
+  margin-bottom: 12px;
+}
+
 #careNotComingList {
   border: 2px solid #e6b27d;
   border-radius: 8px;
@@ -494,6 +501,14 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   </div>
 
   <div>
+
+    <h3>Kommt dazu</h3>
+
+    <div id="careComesExtraList" class="note">
+
+      Bisher keine Einträge.
+
+    </div>
 
     <h3>Kommt nicht</h3>
 
@@ -917,6 +932,7 @@ async function loadParentChildren(user) {
 async function loadCareChildren() {
   const area = document.getElementById("staffDailyPlan");
   const notComingArea = document.getElementById("careNotComingList");
+  const comesExtraArea = document.getElementById("careComesExtraList");
   const daySelect = document.getElementById("careDaySelect");
   const dailyHeading = document.getElementById("staffDailyHeading");
 
@@ -1053,6 +1069,7 @@ async function loadCareChildren() {
   function renderCareLists() {
     area.innerHTML = "";
     notComingArea.innerHTML = "";
+    comesExtraArea.innerHTML = "";
 
     const absentIds = new Set(careNotComing);
     const presentChildren = careChildren.filter(child => {
@@ -1146,14 +1163,6 @@ async function loadCareChildren() {
         orderData.order_type === "meal" ? "X" :
         orderData.order_source === "care_spontaneous" ? "sS" : "S";
 
-      const comesExtra = orderData.order_source === "care_spontaneous"
-        ? document.createElement("span")
-        : null;
-      if (comesExtra) {
-        comesExtra.className = "care-comes-extra";
-        comesExtra.textContent = "kommt dazu";
-      }
-
       const button = document.createElement("button");
       button.className = "care-not-coming-button";
       button.textContent = "Fehlt";
@@ -1179,7 +1188,6 @@ async function loadCareChildren() {
 
       row.appendChild(name);
       row.appendChild(order);
-      if (comesExtra) row.appendChild(comesExtra);
       row.appendChild(checkbox);
       row.appendChild(button);
       area.appendChild(row);
@@ -1187,6 +1195,29 @@ async function loadCareChildren() {
 
     if (presentChildren.length === 0) {
       area.textContent = "Für diesen Tag gibt es keine aktiven Essens- oder Eigenessen-Einträge.";
+    }
+
+    const comesExtraChildren = careChildren.filter(child => {
+      const order = orderMap[child.id];
+      return order && !order.cancelled_at &&
+        order.order_source === "care_spontaneous";
+    });
+
+    comesExtraChildren.forEach(child => {
+      const row = document.createElement("div");
+      row.className = "care-child-row";
+      const label = document.createElement("span");
+      label.className = "care-child-name" +
+        (["blue", "green", "yellow", "red"].includes(child.cohortColor)
+          ? " cohort-" + child.cohortColor : "");
+      label.textContent = child.name +
+        (child.classLevel ? " · Klasse " + child.classLevel : "") + " – sS";
+      row.appendChild(label);
+      comesExtraArea.appendChild(row);
+    });
+
+    if (comesExtraChildren.length === 0) {
+      comesExtraArea.textContent = "Für diesen Tag gibt es keine Einträge.";
     }
 
     const cancelledOrders = careChildren.filter(child =>
@@ -1248,6 +1279,7 @@ async function loadCareChildren() {
 
   if (careChildren.length === 0) {
     area.textContent = "Es sind noch keine aktiven Kinder hinterlegt.";
+    comesExtraArea.textContent = "Für diesen Tag gibt es keine Einträge.";
     notComingArea.textContent = "Für diesen Tag gibt es keine Einträge.";
     return;
   }
