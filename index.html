@@ -2560,8 +2560,9 @@ async function loadAdminChildren() {
     .from("children")
     .select("id, first_name, last_name, class_level, cohort_color")
     .eq("active", true)
-    .order("last_name")
-    .order("first_name");
+    .order("class_level", { ascending: true, nullsFirst: false })
+    .order("first_name", { ascending: true })
+    .order("last_name", { ascending: true });
 
   if (error) {
     area.textContent = "Kinder konnten nicht geladen werden: " + error.message;
