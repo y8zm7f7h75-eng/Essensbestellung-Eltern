@@ -748,7 +748,32 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
     <button onclick="saveCutoff()">Bestellschluss festlegen</button>
     <p id="cutoffMessage" class="note" role="status"></p>
   </div>
- </div>   
+
+  <hr>
+  <section id="manualMealBlocksSection" aria-labelledby="manualMealBlocksHeading">
+    <h3 id="manualMealBlocksHeading">Manuelle Sperrtage</h3>
+    <p class="note">
+      Hier können bewegliche Ferientage oder Schließtage zusätzlich zu den
+      automatischen Ferien- und Feiertagssperren eingetragen werden.
+    </p>
+
+    <label for="manualMealBlockDate">Datum</label>
+    <input type="date" id="manualMealBlockDate">
+
+    <label for="manualMealBlockReason">Sperrgrund</label>
+    <input type="text" id="manualMealBlockReason" maxlength="250"
+      placeholder="z. B. Beweglicher Ferientag oder Einrichtung geschlossen">
+
+    <button type="button" id="saveManualMealBlockButton"
+      onclick="saveManualMealBlock()">Tag sperren</button>
+    <p id="manualMealBlockMessage" class="note" role="status" aria-live="polite"></p>
+
+    <h4>Bestehende manuelle Sperren</h4>
+    <div id="manualMealBlocksList" class="note">
+      Die Sperrtage werden nach dem Öffnen des Menüplans geladen.
+    </div>
+  </section>
+ </div>
 
 <div id="staffBillingView" hidden>
 
@@ -2388,7 +2413,120 @@ async function loadParentBilling() {
   pdf.save(filename);
 }
 
-  function showStaffTab(tab) {
+  async function loadManualMealBlocks() {
+  const list = document.getElementById("manualMealBlocksList");
+  const message = document.getElementById("manualMealBlockMessage");
+  if (!list || !window.appSupabase || !staffAuthenticated) return;
+
+  list.textContent = "Manuelle Sperrtage werden geladen …";
+  if (message) message.textContent = "";
+
+  const { data, error } = await window.appSupabase
+    .from("meal_blocked_dates")
+    .select("meal_date, manual_reason")
+    .eq("manual_override", "block")
+    .order("meal_date", { ascending: true });
+
+  if (error) {
+    list.textContent = "Manuelle Sperrtage konnten nicht geladen werden: " + error.message;
+    return;
+  }
+
+  list.replaceChildren();
+  if (!data || data.length === 0) {
+    list.textContent = "Es sind derzeit keine manuellen Sperrtage eingetragen.";
+    return;
+  }
+
+  data.forEach(entry => {
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid #dce7e3;";
+
+    const details = document.createElement("span");
+    const date = document.createElement("strong");
+    date.textContent = new Date(entry.meal_date + "T12:00:00").toLocaleDateString("de-DE");
+    const reason = document.createElement("span");
+    reason.textContent = " – " + (entry.manual_reason || "Kein Grund angegeben");
+    details.append(date, reason);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.textContent = "Sperre aufheben";
+    removeButton.setAttribute("aria-label", "Manuelle Sperre am " + date.textContent + " aufheben");
+    removeButton.onclick = () => removeManualMealBlock(entry.meal_date, removeButton);
+
+    row.append(details, removeButton);
+    list.appendChild(row);
+  });
+}
+
+async function saveManualMealBlock() {
+  const dateInput = document.getElementById("manualMealBlockDate");
+  const reasonInput = document.getElementById("manualMealBlockReason");
+  const message = document.getElementById("manualMealBlockMessage");
+  const button = document.getElementById("saveManualMealBlockButton");
+
+  if (!staffAuthenticated || (staffRole !== "staff" && staffRole !== "admin")) {
+    message.textContent = "Nur angemeldete Betreuung und Admins dürfen Sperrtage verwalten.";
+    return;
+  }
+  const mealDate = dateInput.value;
+  const reason = reasonInput.value.trim();
+  if (!mealDate) {
+    message.textContent = "Bitte ein Datum auswählen.";
+    dateInput.focus();
+    return;
+  }
+  if (!reason) {
+    message.textContent = "Bitte einen Sperrgrund eingeben.";
+    reasonInput.focus();
+    return;
+  }
+
+  button.disabled = true;
+  message.textContent = "Sperrtag wird gespeichert …";
+  const { error } = await window.appSupabase.rpc("set_manual_meal_block", {
+    p_meal_date: mealDate,
+    p_reason: reason
+  });
+  button.disabled = false;
+
+  if (error) {
+    message.textContent = "Sperrtag konnte nicht gespeichert werden: " + error.message;
+    return;
+  }
+
+  message.textContent = "Der Tag " + new Date(mealDate + "T12:00:00").toLocaleDateString("de-DE") +
+    " wurde manuell gesperrt.";
+  dateInput.value = "";
+  reasonInput.value = "";
+  await loadManualMealBlocks();
+}
+
+async function removeManualMealBlock(mealDate, button) {
+  const message = document.getElementById("manualMealBlockMessage");
+  if (!staffAuthenticated || (staffRole !== "staff" && staffRole !== "admin")) {
+    message.textContent = "Nur angemeldete Betreuung und Admins dürfen Sperrtage verwalten.";
+    return;
+  }
+
+  button.disabled = true;
+  message.textContent = "Sperre wird aufgehoben …";
+  const { error } = await window.appSupabase.rpc("remove_manual_meal_block", {
+    p_meal_date: mealDate
+  });
+  if (error) {
+    button.disabled = false;
+    message.textContent = "Sperre konnte nicht aufgehoben werden: " + error.message;
+    return;
+  }
+
+  message.textContent = "Die manuelle Sperre für " +
+    new Date(mealDate + "T12:00:00").toLocaleDateString("de-DE") + " wurde aufgehoben.";
+  await loadManualMealBlocks();
+}
+
+function showStaffTab(tab) {
   document.getElementById("staffDailyView").hidden = tab !== "daily";
   document.getElementById("staffWeeklyView").hidden = tab !== "weekly";
   document.getElementById("staffMenuView").hidden = tab !== "menu";
@@ -2402,6 +2540,7 @@ async function loadParentBilling() {
     loadAdminChildren();
   }
   if (tab === "weekly") loadCareWeeklyList();
+  if (tab === "menu") loadManualMealBlocks();
 
   document.getElementById("staffDailyTab").classList.toggle("active", tab === "daily");
   document.getElementById("staffWeeklyTab").classList.toggle("active", tab === "weekly");
