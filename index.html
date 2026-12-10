@@ -2803,9 +2803,45 @@ async function loadStaffMonthlyBilling() {
   renderStaffBilling(data);
 
   const monthDate = new Date(selectedMonth + "-01T12:00:00");
-  status.textContent = "Abrechnung für " +
-    monthDate.toLocaleDateString("de-DE", { month: "long", year: "numeric" }) +
-    " geladen. Angezeigt werden nur Kinder und Familien mit mindestens einer Buchung.";
+  const monthLabel = monthDate.toLocaleDateString("de-DE", {
+    month: "long",
+    year: "numeric"
+  });
+
+  // Neue Zahlungsübersicht zunächst nur technisch prüfen.
+  // Die bestehende Kinder- und Familienabrechnung bleibt unverändert.
+  const {
+    data: paymentOverview,
+    error: paymentOverviewError
+  } = await window.appSupabase.rpc(
+    "get_staff_monthly_payment_overview",
+    { p_month: selectedMonth + "-01" }
+  );
+
+  if (requestId !== staffBillingRequestId) return;
+  if (!staffAuthenticated || !["staff", "admin"].includes(staffRole)) return;
+
+  if (paymentOverviewError) {
+    status.textContent = "Abrechnung für " + monthLabel +
+      " geladen. Die neue Zahlungsübersicht konnte noch nicht geladen werden: " +
+      paymentOverviewError.message;
+    return;
+  }
+
+  if (
+    !paymentOverview ||
+    typeof paymentOverview !== "object" ||
+    !Array.isArray(paymentOverview.accounts)
+  ) {
+    status.textContent = "Abrechnung für " + monthLabel +
+      " geladen. Die neue Zahlungsfunktion hat keine gültige Kontenliste zurückgegeben.";
+    return;
+  }
+
+  status.textContent = "Abrechnung für " + monthLabel +
+    " geladen. Die neue Zahlungsfunktion ist erreichbar und hat " +
+    paymentOverview.accounts.length +
+    " Konten zurückgegeben. Die Zahlungsübersicht wird noch nicht angezeigt.";
 }
 
 function printStaffBilling(type) {
