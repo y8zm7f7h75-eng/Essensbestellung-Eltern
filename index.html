@@ -659,6 +659,8 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 
   <button id="staffChildrenTab" hidden onclick="showStaffTab('children')">Kinder verwalten</button>
 
+  <button id="staffFamiliesTab" hidden onclick="showStaffTab('families')">Familien verwalten</button>
+
 </div>
 
 <div id="staffDailyView">
@@ -898,6 +900,13 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   <p id="adminChildrenMessage" class="note" role="status"></p>
 </div>
 
+<div id="staffFamiliesView" hidden>
+  <h2>Familien verwalten</h2>
+  <p class="note">Familienarchiv und Kinderarchiv sind getrennt. Eine Familie kann erst archiviert werden, wenn alle zugehörigen Kinder archiviert sind.</p>
+  <div id="adminFamiliesList">Familien werden geladen …</div>
+  <p id="adminFamiliesMessage" class="note" role="status"></p>
+</div>
+
 </div>
 
 </section>
@@ -1058,6 +1067,7 @@ function setStaffAccess(allowed, role = null) {
   staffRole = allowed ? role : null;
   document.getElementById("adminSettings").hidden = !allowed || role !== "admin";
   document.getElementById("staffChildrenTab").hidden = !allowed || role !== "admin";
+  document.getElementById("staffFamiliesTab").hidden = !allowed || role !== "admin";
 
   document.getElementById("careLogin").hidden = allowed || view !== "care";
   document.getElementById("parentLogoutButton").hidden = true;
@@ -3033,12 +3043,14 @@ function showStaffTab(tab) {
   document.getElementById("staffMenuView").hidden = tab !== "menu";
   document.getElementById("staffBillingView").hidden = tab !== "billing";
   document.getElementById("staffChildrenView").hidden = tab !== "children";
-  if (tab === "children") {
+  document.getElementById("staffFamiliesView").hidden = tab !== "families";
+  if (tab === "children" || tab === "families") {
     if (staffRole !== "admin") {
       showStaffTab("daily");
       return;
     }
-    loadAdminChildren();
+    if (tab === "children") loadAdminChildren();
+    if (tab === "families") loadAdminFamilies();
   }
   if (tab === "weekly") loadCareWeeklyList();
   if (tab === "menu") loadManualMealBlocks();
@@ -3049,6 +3061,152 @@ function showStaffTab(tab) {
   document.getElementById("staffMenuTab").classList.toggle("active", tab === "menu");
   document.getElementById("staffBillingTab").classList.toggle("active", tab === "billing");
   document.getElementById("staffChildrenTab").classList.toggle("active", tab === "children");
+  document.getElementById("staffFamiliesTab").classList.toggle("active", tab === "families");
+}
+
+
+async function loadAdminFamilies() {
+  const area = document.getElementById("adminFamiliesList");
+  const message = document.getElementById("adminFamiliesMessage");
+  if (!area || !window.appSupabase || !staffAuthenticated || staffRole !== "admin") return;
+
+  area.textContent = "Familien werden geladen …";
+  message.textContent = "";
+
+  const results = await Promise.all([
+    window.appSupabase.from("families")
+      .select("id, family_name, ordering_mode, billing_mode, archived_at")
+      .is("archived_at", null)
+      .order("family_name", { ascending: true }),
+    window.appSupabase.from("families")
+      .select("id, family_name, ordering_mode, billing_mode, archived_at")
+      .not("archived_at", "is", null)
+      .order("archived_at", { ascending: false })
+      .order("family_name", { ascending: true }),
+    window.appSupabase.from("children").select("family_id, archived_at")
+  ]);
+  const activeFamilies = results[0].data;
+  const archivedFamilies = results[1].data;
+  const activeError = results[0].error;
+  const archivedError = results[1].error;
+  const childRows = results[2].data;
+  const childError = results[2].error;
+
+  if (activeError || archivedError || childError) {
+    area.textContent = "Familien konnten nicht vollständig geladen werden: " +
+      [activeError, archivedError, childError].filter(Boolean).map(e => e.message).join(" · ");
+    return;
+  }
+
+  const childCounts = new Map();
+  (childRows || []).forEach(child => {
+    const counts = childCounts.get(child.family_id) || { total: 0, active: 0, archived: 0 };
+    counts.total += 1;
+    if (child.archived_at == null) counts.active += 1;
+    else counts.archived += 1;
+    childCounts.set(child.family_id, counts);
+  });
+
+  area.innerHTML = "";
+  const modeLabel = value => value === "shared" ? "Gemeinsam" :
+    value === "separate" ? "Getrennt" : (value || "Nicht festgelegt");
+
+  const makeFamilyRow = (family, isArchived) => {
+    const row = document.createElement("div");
+    row.className = "admin-child-row";
+    const details = document.createElement("div");
+    const name = document.createElement("strong");
+    name.className = "admin-child-name";
+    name.textContent = family.family_name || "Familie ohne Namen";
+    const counts = childCounts.get(family.id) || { total: 0, active: 0, archived: 0 };
+    const detail = document.createElement("div");
+    detail.className = "note";
+    detail.textContent = "Bestellung: " + modeLabel(family.ordering_mode) +
+      " · Abrechnung: " + modeLabel(family.billing_mode) +
+      " · Kinder: " + counts.total + " (davon " + counts.archived + " archiviert)";
+    details.append(name, detail);
+
+    const status = document.createElement("span");
+    status.className = "note";
+    status.setAttribute("role", "status");
+    const action = document.createElement("button");
+    action.type = "button";
+
+    if (isArchived) {
+      detail.textContent += " · Familie archiviert am " +
+        new Date(family.archived_at).toLocaleDateString("de-DE");
+      action.textContent = "Wiederherstellen";
+      action.onclick = async () => {
+        if (!staffAuthenticated || staffRole !== "admin") {
+          status.textContent = "Nur Admins dürfen Familien wiederherstellen.";
+          return;
+        }
+        if (!window.confirm("Möchtest du die Familie „" + family.family_name + "“ wirklich wiederherstellen?")) return;
+        action.disabled = true;
+        status.textContent = "Wird wiederhergestellt …";
+        const { error } = await window.appSupabase.rpc("reactivate_family", { p_family_id: family.id });
+        action.disabled = false;
+        if (error) {
+          status.textContent = "Wiederherstellung fehlgeschlagen: " + error.message;
+          return;
+        }
+        status.textContent = "Familie wurde wiederhergestellt.";
+        await loadAdminFamilies();
+      };
+    } else {
+      action.textContent = "Familie archivieren";
+      action.disabled = counts.active > 0;
+      if (counts.active > 0) {
+        status.textContent = "Zuerst müssen alle " + counts.active + " noch nicht archivierten Kinder archiviert werden.";
+      }
+      action.onclick = async () => {
+        if (!staffAuthenticated || staffRole !== "admin") {
+          status.textContent = "Nur Admins dürfen Familien archivieren.";
+          return;
+        }
+        if (!window.confirm("Möchtest du die Familie „" + family.family_name + "“ archivieren?")) return;
+        action.disabled = true;
+        status.textContent = "Wird archiviert …";
+        const { error } = await window.appSupabase.rpc("archive_family", { p_family_id: family.id });
+        action.disabled = false;
+        if (error) {
+          status.textContent = "Archivierung fehlgeschlagen: " + error.message;
+          return;
+        }
+        status.textContent = "Familie wurde archiviert.";
+        await loadAdminFamilies();
+      };
+    }
+    row.append(details, action, status);
+    return row;
+  };
+
+  const activeHeading = document.createElement("h3");
+  activeHeading.className = "admin-class-heading";
+  activeHeading.textContent = "Aktive Familien (" + (activeFamilies || []).length + ")";
+  area.appendChild(activeHeading);
+  if (!activeFamilies || activeFamilies.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "note";
+    empty.textContent = "Es sind keine aktiven Familien vorhanden.";
+    area.appendChild(empty);
+  } else {
+    activeFamilies.forEach(family => area.appendChild(makeFamilyRow(family, false)));
+  }
+
+  area.appendChild(document.createElement("hr"));
+  const archiveHeading = document.createElement("h3");
+  archiveHeading.className = "admin-class-heading";
+  archiveHeading.textContent = "Archivierte Familien (" + (archivedFamilies || []).length + ")";
+  area.appendChild(archiveHeading);
+  if (!archivedFamilies || archivedFamilies.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "note";
+    empty.textContent = "Es sind derzeit keine Familien archiviert.";
+    area.appendChild(empty);
+  } else {
+    archivedFamilies.forEach(family => area.appendChild(makeFamilyRow(family, true)));
+  }
 }
 
 async function loadAdminChildren() {
