@@ -3083,7 +3083,9 @@ async function loadAdminFamilies() {
       .not("archived_at", "is", null)
       .order("archived_at", { ascending: false })
       .order("family_name", { ascending: true }),
-    window.appSupabase.from("children").select("family_id, archived_at")
+    window.appSupabase.from("children").select("family_id, archived_at"),
+    window.appSupabase.from("family_members").select("family_id, user_id"),
+    window.appSupabase.from("parent_profiles").select("user_id, first_name, last_name")
   ]);
   const activeFamilies = results[0].data;
   const archivedFamilies = results[1].data;
@@ -3091,12 +3093,26 @@ async function loadAdminFamilies() {
   const archivedError = results[1].error;
   const childRows = results[2].data;
   const childError = results[2].error;
+  const familyMemberRows = results[3].data;
+  const familyMemberError = results[3].error;
+  const parentProfileRows = results[4].data;
+  const parentProfileError = results[4].error;
 
-  if (activeError || archivedError || childError) {
+  if (activeError || archivedError || childError || familyMemberError || parentProfileError) {
     area.textContent = "Familien konnten nicht vollständig geladen werden: " +
-      [activeError, archivedError, childError].filter(Boolean).map(e => e.message).join(" · ");
+      [activeError, archivedError, childError, familyMemberError, parentProfileError]
+        .filter(Boolean).map(e => e.message).join(" · ");
     return;
   }
+
+  const profilesByUser = new Map();
+  (parentProfileRows || []).forEach(profile => profilesByUser.set(profile.user_id, profile));
+  const membersByFamily = new Map();
+  (familyMemberRows || []).forEach(member => {
+    const members = membersByFamily.get(member.family_id) || [];
+    members.push(member);
+    membersByFamily.set(member.family_id, members);
+  });
 
   const childCounts = new Map();
   (childRows || []).forEach(child => {
@@ -3125,6 +3141,35 @@ async function loadAdminFamilies() {
       " · Abrechnung: " + modeLabel(family.billing_mode) +
       " · Kinder: " + counts.total + " (davon " + counts.archived + " archiviert)";
     details.append(name, detail);
+
+    const membersHeading = document.createElement("div");
+    membersHeading.className = "note";
+    membersHeading.textContent = "Zugeordnete Elternkonten:";
+    details.appendChild(membersHeading);
+    const members = (membersByFamily.get(family.id) || []).slice().sort((a, b) => {
+      const pa = profilesByUser.get(a.user_id);
+      const pb = profilesByUser.get(b.user_id);
+      const na = pa ? (pa.last_name + " " + pa.first_name) : "";
+      const nb = pb ? (pb.last_name + " " + pb.first_name) : "";
+      return na.localeCompare(nb, "de");
+    });
+    if (members.length === 0) {
+      const noMembers = document.createElement("div");
+      noMembers.className = "note";
+      noMembers.textContent = "Keine Elternkonten zugeordnet.";
+      details.appendChild(noMembers);
+    } else {
+      members.forEach(member => {
+        const profile = profilesByUser.get(member.user_id);
+        const memberLine = document.createElement("div");
+        memberLine.className = "note";
+        const parentName = profile && profile.first_name && profile.last_name
+          ? profile.first_name + " " + profile.last_name
+          : "Name noch nicht eingetragen";
+        memberLine.textContent = "• " + parentName;
+        details.appendChild(memberLine);
+      });
+    }
 
     const status = document.createElement("span");
     status.className = "note";
