@@ -251,14 +251,28 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 
 .care-child-name { display: inline-block; padding: 5px 8px; border-radius: 5px; }
 
+.admin-class-group {
+  margin: 16px 0 22px;
+  border: 1px solid #dce5e1;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.admin-class-heading {
+  margin: 0;
+  padding: 10px 12px;
+  background: #f1f5f3;
+  color: #263b34;
+  font-size: 1rem;
+}
 .admin-child-row {
   display: grid;
   grid-template-columns: minmax(130px, 1.4fr) minmax(100px, .7fr) minmax(110px, .8fr) auto;
   gap: 8px;
   align-items: center;
-  padding: 10px 0;
+  padding: 10px;
   border-bottom: 1px solid #e5ece9;
 }
+.admin-child-row:last-child { border-bottom: 0; }
 .admin-child-row select { width: 100%; }
 .admin-child-row button { white-space: nowrap; }
 @media (max-width: 560px) {
@@ -3036,9 +3050,28 @@ async function loadAdminChildren() {
     return;
   }
 
+  const childrenByClass = new Map();
   data.forEach(child => {
+    const classKey = child.class_level == null ? "unknown" : String(child.class_level);
+    if (!childrenByClass.has(classKey)) childrenByClass.set(classKey, []);
+    childrenByClass.get(classKey).push(child);
+  });
+
+  childrenByClass.forEach((classChildren, classKey) => {
+    const group = document.createElement("section");
+    group.className = "admin-class-group";
+    const heading = document.createElement("h3");
+    heading.className = "admin-class-heading";
+    heading.textContent = classKey === "unknown"
+      ? "Klasse nicht festgelegt (" + classChildren.length + ")"
+      : classKey + ". Klasse (" + classChildren.length + ")";
+    group.appendChild(heading);
+
+    classChildren.forEach(child => {
     const row = document.createElement("div");
-    row.className = "admin-child-row";
+    const safeColor = ["blue", "green", "yellow", "red"].includes(child.cohort_color)
+      ? child.cohort_color : "";
+    row.className = "admin-child-row" + (safeColor ? " cohort-" + safeColor : "");
     const name = document.createElement("strong");
     name.className = "admin-child-name";
     name.textContent = [child.first_name, child.last_name].filter(Boolean).join(" ");
@@ -3092,7 +3125,9 @@ async function loadAdminChildren() {
       await loadCareChildren();
     };
     row.append(name, classSelect, colorSelect, save, status);
-    area.appendChild(row);
+    group.appendChild(row);
+    });
+    area.appendChild(group);
   });
 }
 
