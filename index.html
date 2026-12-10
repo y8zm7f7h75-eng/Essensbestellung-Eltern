@@ -3058,6 +3058,7 @@ async function loadAdminChildren() {
 
   area.textContent = "Kinder werden geladen …";
   message.textContent = "";
+
   const { data, error } = await window.appSupabase
     .from("children")
     .select("id, first_name, last_name, class_level, cohort_color")
@@ -3071,90 +3072,168 @@ async function loadAdminChildren() {
     area.textContent = "Kinder konnten nicht geladen werden: " + error.message;
     return;
   }
+
   area.innerHTML = "";
+  const activeHeading = document.createElement("h3");
+  activeHeading.className = "admin-class-heading";
+  activeHeading.textContent = "Aktive Kinder (" + (data || []).length + ")";
+  area.appendChild(activeHeading);
+
   if (!data || data.length === 0) {
-    area.textContent = "Es sind keine aktiven Kinder vorhanden.";
+    const empty = document.createElement("p");
+    empty.className = "note";
+    empty.textContent = "Es sind keine aktiven Kinder vorhanden.";
+    area.appendChild(empty);
+  } else {
+    const childrenByClass = new Map();
+    data.forEach(child => {
+      const classKey = child.class_level == null ? "unknown" : String(child.class_level);
+      if (!childrenByClass.has(classKey)) childrenByClass.set(classKey, []);
+      childrenByClass.get(classKey).push(child);
+    });
+
+    childrenByClass.forEach((classChildren, classKey) => {
+      const group = document.createElement("section");
+      group.className = "admin-class-group";
+      const heading = document.createElement("h3");
+      heading.className = "admin-class-heading";
+      heading.textContent = classKey === "unknown"
+        ? "Klasse nicht festgelegt (" + classChildren.length + ")"
+        : classKey + ". Klasse (" + classChildren.length + ")";
+      group.appendChild(heading);
+
+      classChildren.forEach(child => {
+        const row = document.createElement("div");
+        const safeColor = ["blue", "green", "yellow", "red"].includes(child.cohort_color)
+          ? child.cohort_color : "";
+        row.className = "admin-child-row" + (safeColor ? " cohort-" + safeColor : "");
+        const name = document.createElement("strong");
+        name.className = "admin-child-name";
+        name.textContent = [child.first_name, child.last_name].filter(Boolean).join(" ");
+
+        const classSelect = document.createElement("select");
+        classSelect.setAttribute("aria-label", "Schulklasse für " + name.textContent);
+        classSelect.innerHTML = '<option value="">Klasse wählen</option>' +
+          [1, 2, 3, 4].map(level => '<option value="' + level + '">' + level + '. Klasse</option>').join("");
+        if (child.class_level != null) classSelect.value = String(child.class_level);
+
+        const colorSelect = document.createElement("select");
+        colorSelect.setAttribute("aria-label", "Farbgruppe für " + name.textContent);
+        colorSelect.innerHTML = '<option value="">Farbgruppe wählen</option>' +
+          '<option value="blue">Blau</option><option value="green">Grün</option>' +
+          '<option value="yellow">Gelb</option><option value="red">Rot</option>';
+        if (child.cohort_color) colorSelect.value = child.cohort_color;
+
+        const save = document.createElement("button");
+        save.type = "button";
+        save.textContent = "Speichern";
+        const status = document.createElement("span");
+        status.className = "note";
+        status.setAttribute("role", "status");
+        save.onclick = async () => {
+          if (!staffAuthenticated || staffRole !== "admin") {
+            status.textContent = "Nur Admins dürfen diese Angaben ändern.";
+            return;
+          }
+          if (!classSelect.value || !colorSelect.value) {
+            status.textContent = "Bitte Klasse und Farbgruppe auswählen.";
+            return;
+          }
+          save.disabled = true;
+          status.textContent = "Wird gespeichert …";
+          const { data: updated, error: updateError } = await window.appSupabase
+            .from("children")
+            .update({
+              class_level: Number(classSelect.value),
+              cohort_color: colorSelect.value
+            })
+            .eq("id", child.id)
+            .is("archived_at", null)
+            .select("id")
+            .maybeSingle();
+          save.disabled = false;
+          if (updateError || !updated) {
+            status.textContent = "Speichern fehlgeschlagen: " +
+              (updateError ? updateError.message : "Keine Berechtigung oder kein Datensatz geändert.");
+            return;
+          }
+          status.textContent = "Gespeichert.";
+          await loadCareChildren();
+        };
+        row.append(name, classSelect, colorSelect, save, status);
+        group.appendChild(row);
+      });
+      area.appendChild(group);
+    });
+  }
+
+  const archiveDivider = document.createElement("hr");
+  area.appendChild(archiveDivider);
+  const archiveHeading = document.createElement("h3");
+  archiveHeading.className = "admin-class-heading";
+  archiveHeading.textContent = "Archivierte Kinder";
+  area.appendChild(archiveHeading);
+
+  const { data: archivedChildren, error: archiveError } = await window.appSupabase
+    .from("children")
+    .select("id, first_name, last_name, class_level, cohort_color, archived_at")
+    .not("archived_at", "is", null)
+    .order("archived_at", { ascending: false })
+    .order("first_name", { ascending: true });
+
+  if (archiveError) {
+    const errorText = document.createElement("p");
+    errorText.className = "note";
+    errorText.textContent = "Archivierte Kinder konnten nicht geladen werden: " + archiveError.message;
+    area.appendChild(errorText);
     return;
   }
 
-  const childrenByClass = new Map();
-  data.forEach(child => {
-    const classKey = child.class_level == null ? "unknown" : String(child.class_level);
-    if (!childrenByClass.has(classKey)) childrenByClass.set(classKey, []);
-    childrenByClass.get(classKey).push(child);
-  });
+  if (!archivedChildren || archivedChildren.length === 0) {
+    const emptyArchive = document.createElement("p");
+    emptyArchive.className = "note";
+    emptyArchive.textContent = "Es sind derzeit keine Kinder archiviert.";
+    area.appendChild(emptyArchive);
+    return;
+  }
 
-  childrenByClass.forEach((classChildren, classKey) => {
-    const group = document.createElement("section");
-    group.className = "admin-class-group";
-    const heading = document.createElement("h3");
-    heading.className = "admin-class-heading";
-    heading.textContent = classKey === "unknown"
-      ? "Klasse nicht festgelegt (" + classChildren.length + ")"
-      : classKey + ". Klasse (" + classChildren.length + ")";
-    group.appendChild(heading);
-
-    classChildren.forEach(child => {
+  archivedChildren.forEach(child => {
     const row = document.createElement("div");
-    const safeColor = ["blue", "green", "yellow", "red"].includes(child.cohort_color)
-      ? child.cohort_color : "";
-    row.className = "admin-child-row" + (safeColor ? " cohort-" + safeColor : "");
+    row.className = "admin-child-row";
     const name = document.createElement("strong");
     name.className = "admin-child-name";
     name.textContent = [child.first_name, child.last_name].filter(Boolean).join(" ");
-
-    const classSelect = document.createElement("select");
-    classSelect.setAttribute("aria-label", "Schulklasse für " + name.textContent);
-    classSelect.innerHTML = '<option value="">Klasse wählen</option>' +
-      [1, 2, 3, 4].map(level => '<option value="' + level + '">' + level + '. Klasse</option>').join("");
-    if (child.class_level != null) classSelect.value = String(child.class_level);
-
-    const colorSelect = document.createElement("select");
-    colorSelect.setAttribute("aria-label", "Farbgruppe für " + name.textContent);
-    colorSelect.innerHTML = '<option value="">Farbgruppe wählen</option>' +
-      '<option value="blue">Blau</option><option value="green">Grün</option>' +
-      '<option value="yellow">Gelb</option><option value="red">Rot</option>';
-    if (child.cohort_color) colorSelect.value = child.cohort_color;
-
-    const save = document.createElement("button");
-    save.type = "button";
-    save.textContent = "Speichern";
+    const detail = document.createElement("span");
+    detail.className = "note";
+    detail.textContent = (child.class_level == null ? "Klasse nicht festgelegt" : child.class_level + ". Klasse") +
+      " · archiviert am " + new Date(child.archived_at).toLocaleDateString("de-DE");
+    const restore = document.createElement("button");
+    restore.type = "button";
+    restore.textContent = "Wiederherstellen";
     const status = document.createElement("span");
     status.className = "note";
     status.setAttribute("role", "status");
-    save.onclick = async () => {
+    restore.onclick = async () => {
       if (!staffAuthenticated || staffRole !== "admin") {
-        status.textContent = "Nur Admins dürfen diese Angaben ändern.";
+        status.textContent = "Nur Admins dürfen Kinder wiederherstellen.";
         return;
       }
-      if (!classSelect.value || !colorSelect.value) {
-        status.textContent = "Bitte Klasse und Farbgruppe auswählen.";
+      if (!window.confirm("Möchtest du " + name.textContent + " wirklich wiederherstellen?")) return;
+      restore.disabled = true;
+      status.textContent = "Wird wiederhergestellt …";
+      const { error: restoreError } = await window.appSupabase
+        .rpc("reactivate_child", { p_child_id: child.id });
+      restore.disabled = false;
+      if (restoreError) {
+        status.textContent = "Wiederherstellung fehlgeschlagen: " + restoreError.message;
         return;
       }
-      save.disabled = true;
-      status.textContent = "Wird gespeichert …";
-      const { data: updated, error: updateError } = await window.appSupabase
-        .from("children")
-        .update({
-          class_level: Number(classSelect.value),
-          cohort_color: colorSelect.value
-        })
-        .eq("id", child.id)
-        .select("id")
-        .maybeSingle();
-      save.disabled = false;
-      if (updateError || !updated) {
-        status.textContent = "Speichern fehlgeschlagen: " +
-          (updateError ? updateError.message : "Keine Berechtigung oder kein Datensatz geändert.");
-        return;
-      }
-      status.textContent = "Gespeichert.";
+      status.textContent = "Kind wurde wiederhergestellt.";
+      await loadAdminChildren();
       await loadCareChildren();
     };
-    row.append(name, classSelect, colorSelect, save, status);
-    group.appendChild(row);
-    });
-    area.appendChild(group);
+    row.append(name, detail, restore, status);
+    area.appendChild(row);
   });
 }
 
