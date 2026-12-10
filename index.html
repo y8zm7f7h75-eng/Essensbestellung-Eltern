@@ -1128,6 +1128,30 @@ async function loadParentChildren(user) {
     clearParentBilling();
     return false;
   }
+  const { data: family, error: familyError } = await window.appSupabase
+    .from("families")
+    .select("archived_at")
+    .eq("id", membership.family_id)
+    .maybeSingle();
+
+  if (familyError || !family) {
+    parentUserId = null;
+    parentCanViewBilling = false;
+    clearParentBilling();
+    document.getElementById("parentAuthMessage").textContent =
+      "Die Familienzuordnung konnte nicht geprüft werden. Bitte Betreuung informieren.";
+    return false;
+  }
+
+  if (family.archived_at !== null) {
+    parentUserId = null;
+    parentCanViewBilling = false;
+    clearParentBilling();
+    document.getElementById("parentAuthMessage").textContent =
+      "Diese Familie ist derzeit archiviert. Bitte wende dich an die Betreuung.";
+    return false;
+  }
+
   parentCanViewBilling = membership.can_view_billing === true;
   document.getElementById("parentBillingTab").hidden = !parentCanViewBilling;
 
@@ -1136,6 +1160,7 @@ async function loadParentChildren(user) {
     .select("id, first_name, active")
     .eq("family_id", membership.family_id)
     .eq("active", true)
+    .is("archived_at", null)
     .order("first_name");
 
   if (childrenError) {
@@ -1240,6 +1265,7 @@ async function loadCareChildren() {
     .from("children")
     .select("id, first_name, last_name, class_level, cohort_color")
     .eq("active", true)
+    .is("archived_at", null)
     .order("class_level")
     .order("first_name");
 
@@ -3036,6 +3062,7 @@ async function loadAdminChildren() {
     .from("children")
     .select("id, first_name, last_name, class_level, cohort_color")
     .eq("active", true)
+    .is("archived_at", null)
     .order("class_level", { ascending: true, nullsFirst: false })
     .order("first_name", { ascending: true })
     .order("last_name", { ascending: true });
@@ -3151,6 +3178,7 @@ async function loadCareWeeklyList() {
     .from("children")
     .select("id, first_name, last_name, class_level, cohort_color")
     .eq("active", true)
+    .is("archived_at", null)
     .order("class_level")
     .order("first_name");
   if (childError) {
