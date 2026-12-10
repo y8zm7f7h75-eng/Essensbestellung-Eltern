@@ -371,6 +371,73 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   .weekly-class-row td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
 
+
+
+/* Betreuungsabrechnung */
+.staff-billing-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 18px;
+  table-layout: auto;
+}
+.staff-billing-table th,
+.staff-billing-table td {
+  border: 1px solid #d8e2de;
+  padding: 8px;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.staff-billing-table th { background: #edf3f0; }
+.staff-billing-table .staff-billing-entry {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin: 0 0 4px;
+}
+.staff-billing-total { font-weight: bold; white-space: nowrap; }
+.staff-billing-empty { padding: 10px 0; }
+@media (max-width: 650px) {
+  .staff-billing-table { font-size: 13px; }
+  .staff-billing-table th, .staff-billing-table td { padding: 6px 4px; }
+}
+@media print {
+  body.staff-billing-print-children *,
+  body.staff-billing-print-families * { visibility: hidden !important; }
+  body.staff-billing-print-children #staffBillingView,
+  body.staff-billing-print-children #staffBillingView *,
+  body.staff-billing-print-families #staffBillingView,
+  body.staff-billing-print-families #staffBillingView * { visibility: visible !important; }
+  body.staff-billing-print-children #staffWeeklyView,
+  body.staff-billing-print-children #staffDailyView,
+  body.staff-billing-print-children #staffMenuView,
+  body.staff-billing-print-children #staffChildrenView,
+  body.staff-billing-print-families #staffWeeklyView,
+  body.staff-billing-print-families #staffDailyView,
+  body.staff-billing-print-families #staffMenuView,
+  body.staff-billing-print-families #staffChildrenView { display: none !important; visibility: hidden !important; }
+  body.staff-billing-print-children #staffBillingView,
+  body.staff-billing-print-families #staffBillingView {
+    display: block !important;
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body.staff-billing-print-children #staffBillingFamilySection,
+  body.staff-billing-print-families #staffBillingChildrenSection { display: none !important; }
+  #staffBillingControls,
+  #staffBillingView button { display: none !important; }
+  .staff-billing-table { width: 100% !important; font-size: 9pt; }
+  .staff-billing-table th, .staff-billing-table td { padding: 4px; }
+  .staff-billing-table tr { break-inside: auto; page-break-inside: auto; }
+  .staff-billing-table .staff-billing-entry { white-space: normal !important; overflow-wrap: anywhere; }
+  .staff-billing-total { white-space: normal; }
+  .staff-billing-table tr,
+  .staff-billing-table td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
 </style>
 
 </head>
@@ -776,9 +843,30 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
  </div>
 
 <div id="staffBillingView" hidden>
+  <h2>Betreuungsabrechnung</h2>
+  <p class="note">Monatsübersicht für Betreuung und Admin. Es werden nur Kinder und Familien mit Buchungen im ausgewählten Monat angezeigt.</p>
 
-  <h2>Abrechnung</h2>
+  <div id="staffBillingControls">
+    <label for="staffBillingMonth">Monat auswählen</label>
+    <input type="month" id="staffBillingMonth">
+    <button type="button" onclick="loadStaffMonthlyBilling()">Monat laden</button>
+  </div>
 
+  <p id="staffBillingStatus" class="note" role="status" aria-live="polite">Bitte einen Monat auswählen.</p>
+
+  <section id="staffBillingChildrenSection">
+    <h3>Abrechnung je Kind</h3>
+    <button type="button" id="printStaffBillingChildrenButton" onclick="printStaffBilling('children')" disabled>Kindertabelle drucken</button>
+    <div id="staffBillingChildrenTable"></div>
+  </section>
+
+  <hr>
+
+  <section id="staffBillingFamilySection">
+    <h3>Abrechnung je Familie</h3>
+    <button type="button" id="printStaffBillingFamiliesButton" onclick="printStaffBilling('families')" disabled>Familientabelle drucken</button>
+    <div id="staffBillingFamiliesTable"></div>
+  </section>
 </div>
 
 <div id="staffChildrenView" hidden>
@@ -938,6 +1026,9 @@ let activeMealWeek = null;
 let view = "parent";
 let staffAuthenticated = false;
 let staffRole = null;
+let staffBillingRequestId = 0;
+let staffBillingData = null;
+let staffBillingLoadedMonth = null;
 
 
 function setStaffAccess(allowed, role = null) {
@@ -2526,6 +2617,222 @@ async function removeManualMealBlock(mealDate, button) {
   await loadManualMealBlocks();
 }
 
+function formatStaffBillingDate(value) {
+  if (!value) return "Datum unbekannt";
+  return new Date(value + "T12:00:00").toLocaleDateString("de-DE", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric"
+  });
+}
+
+function createStaffBillingTable(headers, rows, emptyText) {
+  const table = document.createElement("table");
+  table.className = "staff-billing-table";
+
+  const thead = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  headers.forEach(label => {
+    const th = document.createElement("th");
+    th.textContent = label;
+    headerRow.appendChild(th);
+  });
+  thead.appendChild(headerRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  if (!rows.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = headers.length;
+    cell.className = "staff-billing-empty";
+    cell.textContent = emptyText;
+    row.appendChild(cell);
+    tbody.appendChild(row);
+  } else {
+    rows.forEach(row => tbody.appendChild(row));
+  }
+  table.appendChild(tbody);
+  return table;
+}
+
+function renderStaffBilling(data) {
+  const childArea = document.getElementById("staffBillingChildrenTable");
+  const familyArea = document.getElementById("staffBillingFamiliesTable");
+  const euro = new Intl.NumberFormat("de-DE", {
+    style: "currency",
+    currency: "EUR"
+  });
+
+  childArea.replaceChildren();
+  familyArea.replaceChildren();
+
+  const childRows = (Array.isArray(data.children) ? data.children : []).map(child => {
+    const row = document.createElement("tr");
+    const color = ["blue", "green", "yellow", "red"].includes(child.cohort_color)
+      ? child.cohort_color
+      : "";
+    if (color) row.classList.add("cohort-" + color);
+
+    const classCell = document.createElement("td");
+    classCell.textContent = child.class_level == null ? "—" : child.class_level + ". Klasse";
+
+    const nameCell = document.createElement("td");
+    nameCell.textContent = child.child_name || "Kind ohne Namen";
+
+    const datesCell = document.createElement("td");
+    (Array.isArray(child.details) ? child.details : []).forEach(item => {
+      const entry = document.createElement("span");
+      entry.className = "staff-billing-entry";
+      entry.textContent = formatStaffBillingDate(item.date) + " · " +
+        (item.booking_type || "Buchung");
+      datesCell.appendChild(entry);
+    });
+
+    const countCell = document.createElement("td");
+    countCell.textContent = String(Number(child.meal_count || 0));
+
+    const totalCell = document.createElement("td");
+    totalCell.className = "staff-billing-total";
+    totalCell.textContent = euro.format(Number(child.total_cents || 0) / 100);
+
+    row.append(classCell, nameCell, datesCell, countCell, totalCell);
+    return row;
+  });
+
+  childArea.appendChild(createStaffBillingTable(
+    ["Klasse", "Kind", "Buchungen (Datum · Art)", "Anzahl X", "Monatssumme"],
+    childRows,
+    "Für diesen Monat liegen keine Kinderbuchungen vor."
+  ));
+
+  const familyRows = (Array.isArray(data.families) ? data.families : []).map(family => {
+    const row = document.createElement("tr");
+
+    const familyCell = document.createElement("td");
+    familyCell.textContent = family.family_name || "Familie ohne Namen";
+
+    const entriesCell = document.createElement("td");
+    (Array.isArray(family.details) ? family.details : []).forEach(item => {
+      const entry = document.createElement("span");
+      entry.className = "staff-billing-entry";
+      entry.textContent = (item.child_name || "Kind ohne Namen") + " · " +
+        formatStaffBillingDate(item.date) + " · " +
+        (item.booking_type || "Buchung");
+      entriesCell.appendChild(entry);
+    });
+
+    const countCell = document.createElement("td");
+    countCell.textContent = String(Number(family.meal_count || 0));
+
+    const totalCell = document.createElement("td");
+    totalCell.className = "staff-billing-total";
+    totalCell.textContent = euro.format(Number(family.total_cents || 0) / 100);
+
+    row.append(familyCell, entriesCell, countCell, totalCell);
+    return row;
+  });
+
+  familyArea.appendChild(createStaffBillingTable(
+    ["Familie", "Kind und Buchungen (Datum · Art)", "Anzahl X", "Monatsbetrag"],
+    familyRows,
+    "Für diesen Monat liegen keine Familienbuchungen vor."
+  ));
+
+  document.getElementById("printStaffBillingChildrenButton").disabled = childRows.length === 0;
+  document.getElementById("printStaffBillingFamiliesButton").disabled = familyRows.length === 0;
+}
+
+async function loadStaffMonthlyBilling() {
+  const status = document.getElementById("staffBillingStatus");
+  const monthInput = document.getElementById("staffBillingMonth");
+  const childArea = document.getElementById("staffBillingChildrenTable");
+  const familyArea = document.getElementById("staffBillingFamiliesTable");
+  const childPrint = document.getElementById("printStaffBillingChildrenButton");
+  const familyPrint = document.getElementById("printStaffBillingFamiliesButton");
+
+  if (!staffAuthenticated || !["staff", "admin"].includes(staffRole)) {
+    status.textContent = "Keine Berechtigung für die Betreuungsabrechnung.";
+    return;
+  }
+  if (!window.appSupabase) {
+    status.textContent = "Die Verbindung zur Datenbank ist noch nicht verfügbar.";
+    return;
+  }
+
+  if (!monthInput.value) {
+    const now = new Date();
+    monthInput.value = now.getFullYear() + "-" +
+      String(now.getMonth() + 1).padStart(2, "0");
+  }
+
+  const selectedMonth = monthInput.value;
+  if (!/^\d{4}-\d{2}$/.test(selectedMonth)) {
+    status.textContent = "Bitte einen gültigen Monat auswählen.";
+    return;
+  }
+
+  const requestId = ++staffBillingRequestId;
+  staffBillingData = null;
+  staffBillingLoadedMonth = null;
+  childArea.replaceChildren();
+  familyArea.replaceChildren();
+  childPrint.disabled = true;
+  familyPrint.disabled = true;
+  status.textContent = "Betreuungsabrechnung wird geladen …";
+
+  const { data, error } = await window.appSupabase.rpc(
+    "get_staff_monthly_billing",
+    { p_month: selectedMonth + "-01" }
+  );
+
+  if (requestId !== staffBillingRequestId) return;
+  if (!staffAuthenticated || !["staff", "admin"].includes(staffRole)) return;
+
+  if (error) {
+    status.textContent = "Abrechnung konnte nicht geladen werden: " + error.message;
+    return;
+  }
+  if (!data || typeof data !== "object") {
+    status.textContent = "Die Datenbank hat keine gültigen Abrechnungsdaten zurückgegeben.";
+    return;
+  }
+
+  staffBillingData = data;
+  staffBillingLoadedMonth = selectedMonth;
+  renderStaffBilling(data);
+
+  const monthDate = new Date(selectedMonth + "-01T12:00:00");
+  status.textContent = "Abrechnung für " +
+    monthDate.toLocaleDateString("de-DE", { month: "long", year: "numeric" }) +
+    " geladen. Angezeigt werden nur Kinder und Familien mit mindestens einer Buchung.";
+}
+
+function printStaffBilling(type) {
+  if (!staffBillingData || !staffBillingLoadedMonth) {
+    alert("Bitte zuerst eine Monatsabrechnung laden.");
+    return;
+  }
+  if (type !== "children" && type !== "families") return;
+
+  const printClass = type === "children"
+    ? "staff-billing-print-children"
+    : "staff-billing-print-families";
+
+  document.body.classList.remove(
+    "staff-billing-print-children",
+    "staff-billing-print-families"
+  );
+
+  const cleanup = () => {
+    document.body.classList.remove(printClass);
+    window.removeEventListener("afterprint", cleanup);
+  };
+  window.addEventListener("afterprint", cleanup);
+  document.body.classList.add(printClass);
+  window.print();
+}
+
 function showStaffTab(tab) {
   document.getElementById("staffDailyView").hidden = tab !== "daily";
   document.getElementById("staffWeeklyView").hidden = tab !== "weekly";
@@ -2541,6 +2848,7 @@ function showStaffTab(tab) {
   }
   if (tab === "weekly") loadCareWeeklyList();
   if (tab === "menu") loadManualMealBlocks();
+  if (tab === "billing") loadStaffMonthlyBilling();
 
   document.getElementById("staffDailyTab").classList.toggle("active", tab === "daily");
   document.getElementById("staffWeeklyTab").classList.toggle("active", tab === "weekly");
