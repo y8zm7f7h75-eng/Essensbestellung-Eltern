@@ -867,6 +867,14 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
     <button type="button" id="printStaffBillingFamiliesButton" onclick="printStaffBilling('families')" disabled>Familientabelle drucken</button>
     <div id="staffBillingFamiliesTable"></div>
   </section>
+
+  <hr>
+
+  <section id="staffPaymentOverviewSection">
+    <h3>Zahlungsübersicht je Elternkonto</h3>
+    <p class="note">Hier werden Monatsforderungen, Zahlungseingänge, offene Beträge und vorhandenes Guthaben angezeigt. Bei getrennter Abrechnung wird jedes Elternkonto einzeln geführt.</p>
+    <div id="staffPaymentOverview"></div>
+  </section>
 </div>
 
 <div id="staffChildrenView" hidden>
@@ -2743,6 +2751,115 @@ function renderStaffBilling(data) {
   document.getElementById("printStaffBillingFamiliesButton").disabled = familyRows.length === 0;
 }
 
+function renderStaffPaymentOverview(data) {
+  const area = document.getElementById("staffPaymentOverview");
+  const euro = new Intl.NumberFormat("de-DE", {
+    style: "currency",
+    currency: "EUR"
+  });
+  area.replaceChildren();
+
+  const accounts = Array.isArray(data.accounts) ? data.accounts : [];
+  if (!accounts.length) {
+    area.textContent = "Für diesen Monat wurden keine Abrechnungskonten gefunden.";
+    return;
+  }
+
+  accounts.forEach(account => {
+    const card = document.createElement("section");
+    card.className = "staff-payment-account";
+    card.style.border = "1px solid #d5dce2";
+    card.style.borderRadius = "8px";
+    card.style.padding = "12px";
+    card.style.margin = "12px 0";
+
+    const heading = document.createElement("h4");
+    const accountName = account.billing_mode === "separate"
+      ? (account.account_label || "Elternkonto")
+      : "Gemeinsames Familienkonto";
+    heading.textContent = (account.family_name || "Familie ohne Namen") +
+      " · " + accountName;
+    card.appendChild(heading);
+
+    const summary = document.createElement("p");
+    summary.textContent =
+      "Abrechnung im ausgewählten Monat: " +
+      euro.format(Number(account.due_cents || 0) / 100) +
+      " · diesem Monat zugeordnet: " +
+      euro.format(Number(account.paid_cents || 0) / 100) +
+      " · offen: " +
+      euro.format(Number(account.balance_cents || 0) / 100) +
+      " · Guthaben aktuell: " +
+      euro.format(Number(account.credit_cents || 0) / 100);
+    card.appendChild(summary);
+
+    const monthHeading = document.createElement("strong");
+    monthHeading.textContent = "Monatsverlauf";
+    card.appendChild(monthHeading);
+
+    const months = Array.isArray(account.months) ? account.months : [];
+    if (!months.length) {
+      const empty = document.createElement("p");
+      empty.textContent = "Noch kein Monatsverlauf vorhanden.";
+      card.appendChild(empty);
+    } else {
+      const monthList = document.createElement("ul");
+      months.forEach(month => {
+        const item = document.createElement("li");
+        const monthDate = month.month
+          ? new Date(String(month.month).slice(0, 7) + "-01T12:00:00")
+          : null;
+        const monthLabel = monthDate && !Number.isNaN(monthDate.getTime())
+          ? monthDate.toLocaleDateString("de-DE", { month: "long", year: "numeric" })
+          : String(month.month || "Monat");
+        item.textContent = monthLabel +
+          ": fällig " + euro.format(Number(month.due_cents || 0) / 100) +
+          ", zugeordnet " + euro.format(Number(month.paid_cents || 0) / 100) +
+          ", offen " + euro.format(Number(month.open_cents || 0) / 100);
+        monthList.appendChild(item);
+      });
+      card.appendChild(monthList);
+    }
+
+    const paymentHeading = document.createElement("strong");
+    paymentHeading.textContent = "Zahlungseingänge und Zuordnung";
+    card.appendChild(paymentHeading);
+
+    const payments = Array.isArray(account.payments) ? account.payments : [];
+    if (!payments.length) {
+      const empty = document.createElement("p");
+      empty.textContent = "Bisher ist für dieses Konto noch keine Zahlung eingetragen.";
+      card.appendChild(empty);
+    } else {
+      const paymentList = document.createElement("ul");
+      payments.forEach(payment => {
+        const item = document.createElement("li");
+        const allocations = Array.isArray(payment.allocations)
+          ? payment.allocations
+          : [];
+        const allocationText = allocations.length
+          ? allocations.map(allocation => {
+              const appliedMonth = new Date(
+                String(allocation.applied_month).slice(0, 7) + "-01T12:00:00"
+              ).toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+              return appliedMonth + ": " +
+                euro.format(Number(allocation.amount_cents || 0) / 100);
+            }).join("; ")
+          : "noch nicht verrechnet (Guthaben)";
+        item.textContent =
+          "Eingang " + formatStaffBillingDate(payment.payment_date) +
+          " · ursprünglich für " + String(payment.billing_month || "").slice(0, 7) +
+          " · " + euro.format(Number(payment.amount_cents || 0) / 100) +
+          " · Zuordnung: " + allocationText;
+        paymentList.appendChild(item);
+      });
+      card.appendChild(paymentList);
+    }
+
+    area.appendChild(card);
+  });
+}
+
 async function loadStaffMonthlyBilling() {
   const status = document.getElementById("staffBillingStatus");
   const monthInput = document.getElementById("staffBillingMonth");
@@ -2838,10 +2955,11 @@ async function loadStaffMonthlyBilling() {
     return;
   }
 
+  renderStaffPaymentOverview(paymentOverview);
+
   status.textContent = "Abrechnung für " + monthLabel +
-    " geladen. Die neue Zahlungsfunktion ist erreichbar und hat " +
-    paymentOverview.accounts.length +
-    " Konten zurückgegeben. Die Zahlungsübersicht wird noch nicht angezeigt.";
+    " geladen. " + paymentOverview.accounts.length +
+    " Zahlungskonten wurden angezeigt.";
 }
 
 function printStaffBilling(type) {
