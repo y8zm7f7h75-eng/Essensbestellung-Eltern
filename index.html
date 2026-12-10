@@ -891,6 +891,16 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
     <p class="note">Hier werden Monatsforderungen, Zahlungseingänge, offene Beträge und vorhandenes Guthaben angezeigt. Bei getrennter Abrechnung wird jedes Elternkonto einzeln geführt.</p>
     <div id="staffPaymentOverview"></div>
   </section>
+
+  <hr>
+
+  <section id="singleFamilyBillingTestSection">
+    <h3>Einzelabrechnung testen</h3>
+    <p class="note">Vorübergehender Funktionstest für Testfamilie 2. Es werden ausschließlich Abrechnungsdaten gelesen. Bestellungen und Zahlungen werden nicht verändert.</p>
+    <button type="button" onclick="testSingleFamilyBilling()">Elternteil 2a und 2b getrennt testen</button>
+    <p id="singleFamilyBillingTestStatus" class="note" role="status" aria-live="polite">Bitte zuerst einen Abrechnungsmonat auswählen.</p>
+    <div id="singleFamilyBillingTestResults"></div>
+  </section>
 </div>
 
 <div id="staffChildrenView" hidden>
@@ -2908,6 +2918,138 @@ function renderStaffPaymentOverview(data) {
 
     area.appendChild(card);
   });
+}
+
+async function testSingleFamilyBilling() {
+  const status = document.getElementById("singleFamilyBillingTestStatus");
+  const results = document.getElementById("singleFamilyBillingTestResults");
+  const monthInput = document.getElementById("staffBillingMonth");
+
+  if (!staffAuthenticated || staffRole !== "admin") {
+    status.textContent = "Nur Admins dürfen diesen Test ausführen.";
+    return;
+  }
+  if (!window.appSupabase) {
+    status.textContent = "Datenbankverbindung nicht verfügbar.";
+    return;
+  }
+  if (!monthInput.value || !/^\\d{4}-\\d{2}$/.test(monthInput.value)) {
+    status.textContent = "Bitte zuerst einen gültigen Abrechnungsmonat auswählen.";
+    return;
+  }
+
+  const selectedMonth = monthInput.value + "-01";
+  const familyId = "0b1b5618-b6b1-4654-9ab2-2812dc9624b2";
+  const accounts = [
+    { name: "Elternteil 2a", userId: "45f6faf3-06f9-47f7-bf84-bcf45ac6e1f7" },
+    { name: "Elternteil 2b", userId: "54225e6f-5b2a-4123-9f9f-0e62f9602ff7" }
+  ];
+  const euro = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
+
+  results.replaceChildren();
+  status.textContent = "Beide Einzelabrechnungen werden getrennt geladen …";
+
+  for (const account of accounts) {
+    const { data, error } = await window.appSupabase.rpc(
+      "get_staff_single_family_billing",
+      {
+        p_family_id: familyId,
+        p_owner_user_id: account.userId,
+        p_month: selectedMonth
+      }
+    );
+
+    if (error) {
+      status.textContent = account.name + ": Fehler beim Abruf – " + error.message;
+      return;
+    }
+    if (!data || !Array.isArray(data.accounts) || data.accounts.length !== 1) {
+      status.textContent = account.name + ": Unerwartete Datenbankantwort.";
+      return;
+    }
+
+    const item = data.accounts[0];
+    const card = document.createElement("section");
+    card.className = "staff-payment-account";
+    card.style.border = "1px solid #d5dce2";
+    card.style.borderRadius = "8px";
+    card.style.padding = "12px";
+    card.style.margin = "12px 0";
+
+    const heading = document.createElement("h4");
+    heading.textContent = (item.family_name || "Testfamilie 2") + " · " + account.name;
+    card.appendChild(heading);
+
+    const summary = document.createElement("p");
+    summary.textContent = [
+      "Monat: " + monthInput.value,
+      "Abrechnungsmodus: " + (item.billing_mode || "unbekannt"),
+      "Anzahl Essen: " + Number(item.x_meals || 0),
+      "Monatsforderung: " + euro.format(Number(item.due_cents || 0) / 100),
+      "Im Monat zugeordnet: " + euro.format(Number(item.paid_cents || 0) / 100),
+      "Monatsdifferenz: " + euro.format(Number(item.balance_cents || 0) / 100),
+      "Gesamt offen: " + euro.format(Number(item.total_open_cents || 0) / 100),
+      "Gesamt eingegangen: " + euro.format(Number(item.total_received_cents || 0) / 100),
+      "Guthaben: " + euro.format(Number(item.credit_cents || 0) / 100)
+    ].join(" · ");
+    card.appendChild(summary);
+
+    const detailsHeading = document.createElement("strong");
+    detailsHeading.textContent = "Buchungen im ausgewählten Monat";
+    card.appendChild(detailsHeading);
+    const details = Array.isArray(item.details) ? item.details : [];
+    const detailList = document.createElement("ul");
+    if (!details.length) {
+      const empty = document.createElement("li");
+      empty.textContent = "Keine Buchungsdetails in diesem Monat.";
+      detailList.appendChild(empty);
+    } else {
+      details.forEach(detail => {
+        const line = document.createElement("li");
+        const date = detail.meal_date || detail.order_date || detail.date || "";
+        const child = detail.child_name || detail.child_full_name || detail.first_name || "Kind";
+        const type = detail.order_type || detail.order_type_label || detail.meal_type || "Buchung";
+        const amount = detail.billable_cents ?? detail.amount_cents;
+        line.textContent = [date, child, type,
+          amount === undefined ? "" : euro.format(Number(amount || 0) / 100)
+        ].filter(Boolean).join(" · ");
+        detailList.appendChild(line);
+      });
+    }
+    card.appendChild(detailList);
+
+    const paymentsHeading = document.createElement("strong");
+    paymentsHeading.textContent = "Zahlungseingänge und Zuordnung";
+    card.appendChild(paymentsHeading);
+    const payments = Array.isArray(item.payments) ? item.payments : [];
+    const paymentList = document.createElement("ul");
+    if (!payments.length) {
+      const empty = document.createElement("li");
+      empty.textContent = "Für dieses Elternkonto sind keine Zahlungseingänge hinterlegt.";
+      paymentList.appendChild(empty);
+    } else {
+      payments.forEach(payment => {
+        const line = document.createElement("li");
+        const allocations = Array.isArray(payment.allocations) ? payment.allocations : [];
+        const allocationText = allocations.length
+          ? allocations.map(allocation =>
+              String(allocation.applied_month || "").slice(0, 7) + ": " +
+              euro.format(Number(allocation.amount_cents || 0) / 100)
+            ).join("; ")
+          : "noch nicht verrechnet (Guthaben)";
+        line.textContent =
+          "Eingang " + String(payment.payment_date || "") +
+          " · " + euro.format(Number(payment.amount_cents || 0) / 100) +
+          " · Zuordnung: " + allocationText;
+        paymentList.appendChild(line);
+      });
+    }
+    card.appendChild(paymentList);
+    results.appendChild(card);
+  }
+
+  status.textContent =
+    "Beide Elternkonten wurden getrennt abgerufen. Bitte die Buchungen und Summen vergleichen.";
 }
 
 async function loadStaffMonthlyBilling() {
