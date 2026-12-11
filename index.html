@@ -619,7 +619,7 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
     <div id="parentCancellationArea" style="margin-top:24px;padding:12px;border-top:2px solid #dce7e3;">
       <h3>Essen abbestellen</h3>
       <p class="note">Blau bedeutet: Eine Abbestellung ist noch möglich. Rot bedeutet: Die Frist ist abgelaufen.</p>
-      <p class="note">Das Stornierungsportal schließt automatisch um 10:00 Uhr. Danach sind keine weiteren Abbestellungen für diesen Zeitraum möglich.</p>
+      <p class="note">Für die Folgewoche sind Abbestellungen von Mittwoch, 10:30 Uhr, bis Freitag, 10:00 Uhr, möglich. Danach ist das Portal für diese Woche geschlossen. Es öffnet am darauffolgenden Mittwoch um 10:30 Uhr wieder für die nächste Essenswoche. Für die laufende Woche gelten die jeweiligen Zwei-Tage-Fristen bis 10:00 Uhr.</p>
       <div id="parentCancellationList" aria-live="polite">Stornierungsmöglichkeiten werden geladen …</div>
     </div>
   </div>
@@ -4907,7 +4907,6 @@ async function loadParentCancellationArea() {
     const request = requestByOrder.get(order.id);
     const cancellationWindow = getParentCancellationWindow(order.meal_date, now);
     if (!cancellationWindow) return;
-    if (!request && (now < cancellationWindow.opensAt || now >= cancellationWindow.deadlineAt)) return;
 
     entries.push({
       order,
@@ -4943,7 +4942,7 @@ async function loadParentCancellationArea() {
 
   if (entries.length === 0) {
     const empty = document.createElement("p");
-    empty.textContent = "Für die aktuelle und die folgende Essenswoche liegen keine passenden Essen-Bestellungen vor.";
+    empty.textContent = "Es wurden keine noch nicht stornierten Essen-Bestellungen für die aktuelle oder folgende Essenswoche gefunden.";
     area.appendChild(empty);
   }
 
