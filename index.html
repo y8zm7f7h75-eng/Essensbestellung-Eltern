@@ -619,7 +619,7 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
     <div id="parentCancellationArea" style="margin-top:24px;padding:12px;border-top:2px solid #dce7e3;">
       <h3>Essen abbestellen</h3>
       <p class="note">Blau bedeutet: Eine Abbestellung ist noch möglich. Rot bedeutet: Die Frist ist abgelaufen.</p>
-      <p class="note">Für die Folgewoche sind Abbestellungen von Mittwoch, 10:30 Uhr, bis Freitag, 10:00 Uhr, möglich. Danach ist das Portal für diese Woche geschlossen. Es öffnet am darauffolgenden Mittwoch um 10:30 Uhr wieder für die nächste Essenswoche. Für die laufende Woche gelten die jeweiligen Zwei-Tage-Fristen bis 10:00 Uhr.</p>
+      <p class="note">Die Stornierung für alle Essen einer Woche öffnet am Mittwoch der Vorwoche nach Bestellschluss (10:30 Uhr). Montag und Dienstag können bis Freitag, 10:00 Uhr, storniert werden. Mittwoch, Donnerstag und Freitag bleiben durchgehend – auch am Wochenende – bis jeweils 10:00 Uhr zwei Tage vor dem Essen stornierbar. Danach ist nur der jeweilige Essenstag geschlossen.</p>
       <div id="parentCancellationList" aria-live="polite">Stornierungsmöglichkeiten werden geladen …</div>
     </div>
   </div>
@@ -4818,39 +4818,34 @@ async function loadParentOrders() {
   renderAll();
 }
 function getParentCancellationWindow(mealDate, now) {
-  const monday = new Date(now);
-  monday.setHours(12, 0, 0, 0);
-  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-
   const mealDay = new Date(mealDate + "T12:00:00");
   const mealMonday = new Date(mealDay);
   mealMonday.setDate(mealMonday.getDate() - ((mealMonday.getDay() + 6) % 7));
 
-  const currentMonday = new Date(monday);
-  const nextMonday = new Date(monday);
+  const currentMonday = new Date(now);
+  currentMonday.setHours(12, 0, 0, 0);
+  currentMonday.setDate(currentMonday.getDate() - ((currentMonday.getDay() + 6) % 7));
+
+  const nextMonday = new Date(currentMonday);
   nextMonday.setDate(nextMonday.getDate() + 7);
-
-  let opensAt;
-  let deadlineAt;
-
-  if (mealMonday.getTime() === currentMonday.getTime()) {
-    opensAt = new Date(currentMonday);
-    opensAt.setHours(0, 0, 0, 0);
-
-    deadlineAt = new Date(mealDay);
-    deadlineAt.setDate(deadlineAt.getDate() - 2);
-    deadlineAt.setHours(10, 0, 0, 0);
-  } else if (mealMonday.getTime() === nextMonday.getTime()) {
-    opensAt = new Date(currentMonday);
-    opensAt.setDate(opensAt.getDate() + 2);
-    opensAt.setHours(10, 30, 0, 0);
-
-    deadlineAt = new Date(currentMonday);
-    deadlineAt.setDate(deadlineAt.getDate() + 4);
-    deadlineAt.setHours(10, 0, 0, 0);
-  } else {
+  if (mealMonday.getTime() !== currentMonday.getTime() &&
+      mealMonday.getTime() !== nextMonday.getTime()) {
     return null;
   }
+
+  // Alle Tage einer Essenswoche öffnen am Mittwoch der Vorwoche
+  // nach Bestellschluss (10:30 Uhr).
+  const opensAt = new Date(mealMonday);
+  opensAt.setDate(opensAt.getDate() - 5);
+  opensAt.setHours(10, 30, 0, 0);
+
+  // Montag und Dienstag schließen am Freitag davor.
+  // Mittwoch bis Freitag bleiben bis zwei Tage vor dem Essen offen.
+  const weekday = mealDay.getDay();
+  const daysBeforeDeadline = weekday === 1 ? 3 : weekday === 2 ? 4 : 2;
+  const deadlineAt = new Date(mealDay);
+  deadlineAt.setDate(deadlineAt.getDate() - daysBeforeDeadline);
+  deadlineAt.setHours(10, 0, 0, 0);
 
   return { opensAt, deadlineAt };
 }
