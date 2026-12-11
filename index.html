@@ -1096,6 +1096,7 @@ let price = 3.90;
 
 let cutoff = nextWednesday();
 let activeMealWeek = null;
+let parentSchoolHolidayRanges = [];
 let view = "parent";
 let staffAuthenticated = false;
 let staffRole = null;
@@ -2198,6 +2199,18 @@ function renderDays() {
       name.textContent = day;
       name.style.display = "block";
       dayLabel.appendChild(name);
+
+      const mealDate = mealDateForDay(day);
+      const closedDayMessage = getParentClosedDayMessage(mealDate);
+      if (closedDayMessage) {
+        const closedNote = document.createElement("p");
+        closedNote.className = "note";
+        closedNote.textContent = closedDayMessage;
+        closedNote.style.cssText =
+          "margin:4px 0 7px;padding:7px 9px;border-radius:8px;" +
+          "background:#fff3df;color:#8a4b08;font-weight:700;";
+        dayLabel.appendChild(closedNote);
+      }
 
       const conflictMessage = document.createElement("p");
       conflictMessage.className = "note";
@@ -4764,6 +4777,84 @@ savedDays.forEach(day => {
   renderAll();
 }
   
+function getEasterSunday(year) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(Date.UTC(year, month - 1, day, 12));
+}
+
+function getNrwPublicHolidayName(dateString) {
+  if (!dateString) return "";
+  const date = new Date(dateString + "T12:00:00");
+  const year = date.getFullYear();
+  const fixed = {
+    [year + "-01-01"]: "Neujahr – Feiertag",
+    [year + "-05-01"]: "Tag der Arbeit – Feiertag",
+    [year + "-10-03"]: "Tag der Deutschen Einheit – Feiertag",
+    [year + "-11-01"]: "Allerheiligen – Feiertag",
+    [year + "-12-25"]: "1. Weihnachtstag – Feiertag",
+    [year + "-12-26"]: "2. Weihnachtstag – Feiertag"
+  };
+  if (fixed[dateString]) return fixed[dateString];
+
+  const easter = getEasterSunday(year);
+  const movable = [
+    [-2, "Karfreitag – Feiertag"],
+    [1, "Ostermontag – Feiertag"],
+    [39, "Christi Himmelfahrt – Feiertag"],
+    [50, "Pfingstmontag – Feiertag"],
+    [60, "Fronleichnam – Feiertag"]
+  ];
+  for (const [offset, label] of movable) {
+    const holiday = new Date(easter);
+    holiday.setUTCDate(holiday.getUTCDate() + offset);
+    if (localDateISO(holiday) === dateString) return label;
+  }
+  return "";
+}
+
+function getParentClosedDayMessage(dateString) {
+  const publicHoliday = getNrwPublicHolidayName(dateString);
+  if (publicHoliday) return publicHoliday + " – Betreuung ist geschlossen";
+  const isSchoolHoliday = parentSchoolHolidayRanges.some(range =>
+    dateString >= range.starts_on && dateString <= range.ends_on
+  );
+  return isSchoolHoliday ? "Ferien – Betreuung ist geschlossen" : "";
+}
+
+async function loadParentSchoolHolidays(week) {
+  parentSchoolHolidayRanges = [];
+  if (!window.appSupabase || !week || !week.week_start) return;
+
+  const monday = new Date(week.week_start + "T12:00:00");
+  const friday = new Date(monday);
+  friday.setDate(friday.getDate() + 4);
+
+  const { data, error } = await window.appSupabase
+    .from("school_holiday_periods")
+    .select("starts_on, ends_on")
+    .lte("starts_on", localDateISO(friday))
+    .gte("ends_on", localDateISO(monday));
+
+  if (error) {
+    console.error("Schulferien konnten nicht geladen werden:", error.message);
+    return;
+  }
+  parentSchoolHolidayRanges = Array.isArray(data) ? data : [];
+}
+
 async function loadParentOrders() {
   orders = {};
   cancellations = {};
@@ -5228,6 +5319,11 @@ async function loadAvailableMenuPlan() {
   }
 
   activeMealWeek = week;
+  if (parentAuthenticated) {
+    await loadParentSchoolHolidays(week);
+  } else {
+    parentSchoolHolidayRanges = [];
+  }
   const monday = new Date(week.week_start + "T12:00:00");
   const friday = new Date(monday);
   friday.setDate(friday.getDate() + 4);
