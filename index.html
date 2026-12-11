@@ -4699,8 +4699,11 @@ function renderAll() {
 
     const choice = selected(childId, day);
 
-    // Leere Auswahl bedeutet: vorhandene Bestellung unverändert lassen.
-    if (!choice) {
+    // Eine leere Auswahl ist nur dann unverändert, wenn zuvor
+    // ebenfalls keine Bestellung gespeichert war.
+    const savedChoice =
+      savedOrderSnapshots[childId]?.[day] || "";
+    if (!choice && !savedChoice) {
       continue;
     }
 
