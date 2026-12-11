@@ -3163,7 +3163,9 @@ async function loadStaffFamilyBilling() {
   const details = Array.isArray(item.details) ? item.details : [];
   const detailList = document.createElement("ul");
   if (!details.length) {
-    detailList.appendChild(new Option("Keine Buchungen in diesem Monat.", "").cloneNode(true));
+    const emptyDetail = document.createElement("li");
+    emptyDetail.textContent = "Keine Buchungen in diesem Monat.";
+    detailList.appendChild(emptyDetail);
   } else {
     details.forEach(detail => {
       const line = document.createElement("li");
