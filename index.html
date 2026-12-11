@@ -901,6 +901,31 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 
   <hr>
 
+  <section id="staffSingleFamilyBillingSection">
+    <h3>Einzelabrechnung einer Familie drucken</h3>
+    <p class="note">Für aktive und archivierte Familien. Bei gemeinsamer Abrechnung wird ein Familienkonto angeboten, bei getrennter Abrechnung jedes Elternkonto einzeln. Es werden nur Daten gelesen.</p>
+    <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;">
+      <div>
+        <label for="staffFamilyBillingFamily">Familie auswählen</label>
+        <select id="staffFamilyBillingFamily" onchange="loadStaffFamilyBillingAccounts()">
+          <option value="">Familien werden geladen …</option>
+        </select>
+      </div>
+      <div>
+        <label for="staffFamilyBillingAccount">Abrechnung auswählen</label>
+        <select id="staffFamilyBillingAccount">
+          <option value="">Zuerst Familie auswählen</option>
+        </select>
+      </div>
+      <button type="button" onclick="loadStaffFamilyBilling()">Abrechnung laden</button>
+      <button type="button" id="staffFamilyBillingPdfButton" onclick="downloadStaffFamilyBillingPdf()" disabled>PDF erstellen</button>
+    </div>
+    <p id="staffFamilyBillingStatus" class="note" role="status" aria-live="polite">Bitte eine Familie und ein Elternkonto auswählen.</p>
+    <div id="staffFamilyBillingResult"></div>
+  </section>
+
+  <hr>
+
   <section id="singleFamilyBillingTestSection">
     <h3>Einzelabrechnung testen</h3>
     <p class="note">Vorübergehender Funktionstest für Testfamilie 2. Es werden ausschließlich Abrechnungsdaten gelesen. Bestellungen und Zahlungen werden nicht verändert.</p>
@@ -1077,6 +1102,11 @@ let staffRole = null;
 let staffBillingRequestId = 0;
 let staffBillingData = null;
 let staffBillingLoadedMonth = null;
+let staffBillingFamilies = [];
+let staffFamilyBillingPdfData = null;
+let staffFamilyBillingPdfMonth = null;
+let staffFamilyBillingPdfFamilyName = "";
+let staffFamilyBillingPdfAccountName = "";
 
 
 function setStaffAccess(allowed, role = null) {
@@ -2939,6 +2969,338 @@ function renderStaffPaymentOverview(data) {
   });
 }
 
+async function loadStaffFamilyBillingOptions() {
+  const select = document.getElementById("staffFamilyBillingFamily");
+  const status = document.getElementById("staffFamilyBillingStatus");
+  if (!select || !status || !window.appSupabase || !staffAuthenticated ||
+      !["staff", "admin"].includes(staffRole)) return;
+
+  select.replaceChildren();
+  select.add(new Option("Familien werden geladen …", ""));
+  status.textContent = "Aktive und archivierte Familien werden geladen …";
+  staffFamilyBillingPdfData = null;
+  document.getElementById("staffFamilyBillingPdfButton").disabled = true;
+
+  const { data, error } = await window.appSupabase
+    .from("families")
+    .select("id, family_name, billing_mode, archived_at")
+    .order("family_name", { ascending: true });
+
+  if (error) {
+    select.replaceChildren(new Option("Familien konnten nicht geladen werden", ""));
+    status.textContent = "Familienliste konnte nicht geladen werden: " + error.message;
+    return;
+  }
+
+  staffBillingFamilies = data || [];
+  select.replaceChildren(new Option("Bitte Familie auswählen", ""));
+  staffBillingFamilies.forEach(family => {
+    const suffix = family.archived_at ? " (Archiv)" : "";
+    select.add(new Option((family.family_name || "Familie ohne Namen") + suffix, family.id));
+  });
+  status.textContent = staffBillingFamilies.length
+    ? "Familie auswählen. Der Abrechnungsmonat steht oben in der Betreuungsabrechnung."
+    : "Es sind keine Familien vorhanden.";
+}
+
+async function loadStaffFamilyBillingAccounts() {
+  const familySelect = document.getElementById("staffFamilyBillingFamily");
+  const accountSelect = document.getElementById("staffFamilyBillingAccount");
+  const status = document.getElementById("staffFamilyBillingStatus");
+  const pdfButton = document.getElementById("staffFamilyBillingPdfButton");
+  if (!familySelect || !accountSelect || !status) return;
+
+  staffFamilyBillingPdfData = null;
+  if (pdfButton) pdfButton.disabled = true;
+  const family = staffBillingFamilies.find(item => item.id === familySelect.value);
+  accountSelect.replaceChildren();
+
+  if (!family) {
+    accountSelect.add(new Option("Zuerst Familie auswählen", ""));
+    status.textContent = "Bitte eine Familie auswählen.";
+    return;
+  }
+
+  if (family.billing_mode === "shared") {
+    accountSelect.add(new Option("Gemeinsame Familienabrechnung", "shared"));
+    status.textContent = "Gemeinsame Familienabrechnung ausgewählt.";
+    return;
+  }
+
+  if (family.billing_mode !== "separate") {
+    accountSelect.add(new Option("Abrechnungsmodus nicht festgelegt", ""));
+    status.textContent = "Für diese Familie ist kein gültiger Abrechnungsmodus hinterlegt.";
+    return;
+  }
+
+  status.textContent = "Elternkonten werden geladen …";
+  const { data: members, error: memberError } = await window.appSupabase
+    .from("family_members")
+    .select("user_id")
+    .eq("family_id", family.id);
+
+  if (memberError) {
+    accountSelect.add(new Option("Elternkonten konnten nicht geladen werden", ""));
+    status.textContent = "Elternkonten konnten nicht geladen werden: " + memberError.message;
+    return;
+  }
+
+  const userIds = (members || []).map(member => member.user_id);
+  if (!userIds.length) {
+    accountSelect.add(new Option("Keine Elternkonten vorhanden", ""));
+    status.textContent = "Für diese Familie sind keine Elternkonten zugeordnet.";
+    return;
+  }
+
+  const { data: profiles, error: profileError } = await window.appSupabase
+    .from("parent_profiles")
+    .select("user_id, first_name, last_name")
+    .in("user_id", userIds);
+
+  if (profileError) {
+    accountSelect.add(new Option("Namen konnten nicht geladen werden", ""));
+    status.textContent = "Elternnamen konnten nicht geladen werden: " + profileError.message;
+    return;
+  }
+
+  const profileMap = new Map((profiles || []).map(profile => [profile.user_id, profile]));
+  accountSelect.add(new Option("Bitte Elternkonto auswählen", ""));
+  userIds.forEach(userId => {
+    const profile = profileMap.get(userId);
+    const label = profile
+      ? [profile.first_name, profile.last_name].filter(Boolean).join(" ")
+      : "Elternkonto";
+    accountSelect.add(new Option(label || "Elternkonto", userId));
+  });
+  status.textContent = "Bitte das gewünschte Elternkonto auswählen. Die Konten werden getrennt abgerufen.";
+}
+
+async function loadStaffFamilyBilling() {
+  const familySelect = document.getElementById("staffFamilyBillingFamily");
+  const accountSelect = document.getElementById("staffFamilyBillingAccount");
+  const monthInput = document.getElementById("staffBillingMonth");
+  const status = document.getElementById("staffFamilyBillingStatus");
+  const result = document.getElementById("staffFamilyBillingResult");
+  const pdfButton = document.getElementById("staffFamilyBillingPdfButton");
+
+  if (!staffAuthenticated || !["staff", "admin"].includes(staffRole)) {
+    status.textContent = "Keine Berechtigung für Familienabrechnungen.";
+    return;
+  }
+  if (!window.appSupabase) {
+    status.textContent = "Datenbankverbindung nicht verfügbar.";
+    return;
+  }
+
+  const family = staffBillingFamilies.find(item => item.id === familySelect.value);
+  const selectedMonth = monthInput ? monthInput.value : "";
+  const accountValue = accountSelect.value;
+  if (!family || !accountValue) {
+    status.textContent = "Bitte zuerst Familie und Abrechnungskonto auswählen.";
+    return;
+  }
+  if (!/^\d{4}-\d{2}$/.test(selectedMonth)) {
+    status.textContent = "Bitte oben einen gültigen Abrechnungsmonat auswählen und auf „Monat laden“ klicken.";
+    return;
+  }
+
+  const ownerUserId = accountValue === "shared" ? null : accountValue;
+  if ((family.billing_mode === "shared") !== (ownerUserId === null)) {
+    status.textContent = "Das ausgewählte Konto passt nicht zum Abrechnungsmodus der Familie.";
+    return;
+  }
+
+  result.replaceChildren();
+  if (pdfButton) pdfButton.disabled = true;
+  staffFamilyBillingPdfData = null;
+  status.textContent = "Einzelabrechnung wird geladen …";
+
+  const { data, error } = await window.appSupabase.rpc(
+    "get_staff_single_family_billing",
+    {
+      p_family_id: family.id,
+      p_owner_user_id: ownerUserId,
+      p_month: selectedMonth + "-01"
+    }
+  );
+
+  if (error) {
+    status.textContent = "Abrechnung konnte nicht geladen werden: " + error.message;
+    return;
+  }
+  if (!data || !Array.isArray(data.accounts) || data.accounts.length !== 1) {
+    status.textContent = "Die Datenbank hat keine eindeutige Einzelabrechnung zurückgegeben.";
+    return;
+  }
+
+  const item = data.accounts[0];
+  const profileOption = accountSelect.options[accountSelect.selectedIndex];
+  const accountName = accountValue === "shared"
+    ? "Gemeinsame Familienabrechnung"
+    : (profileOption ? profileOption.textContent : "Einzelkonto");
+  const euro = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
+  const card = document.createElement("section");
+  card.style.cssText = "border:1px solid #d5dce2;border-radius:8px;padding:12px;margin:12px 0;";
+  const heading = document.createElement("h4");
+  heading.textContent = (family.family_name || "Familie") + " · " + accountName;
+  card.appendChild(heading);
+
+  const summary = document.createElement("p");
+  summary.textContent = [
+    "Monat: " + selectedMonth,
+    "Monatsforderung: " + euro.format(Number(item.due_cents || 0) / 100),
+    "Im Monat zugeordnet: " + euro.format(Number(item.paid_cents || 0) / 100),
+    "Monatsdifferenz: " + euro.format(Number(item.balance_cents || 0) / 100),
+    "Gesamt offen: " + euro.format(Number(item.total_open_cents || 0) / 100),
+    "Gesamt eingegangen: " + euro.format(Number(item.total_received_cents || 0) / 100),
+    "Guthaben: " + euro.format(Number(item.credit_cents || 0) / 100)
+  ].join(" · ");
+  card.appendChild(summary);
+
+  const detailsHeading = document.createElement("strong");
+  detailsHeading.textContent = "Buchungen im ausgewählten Monat";
+  card.appendChild(detailsHeading);
+  const details = Array.isArray(item.details) ? item.details : [];
+  const detailList = document.createElement("ul");
+  if (!details.length) {
+    detailList.appendChild(new Option("Keine Buchungen in diesem Monat.", "").cloneNode(true));
+  } else {
+    details.forEach(detail => {
+      const line = document.createElement("li");
+      const date = detail.meal_date || detail.order_date || detail.date || "";
+      const child = detail.child_name || detail.child_full_name || detail.first_name || "Kind";
+      const type = detail.order_type || detail.order_type_label || detail.meal_type || "Buchung";
+      const amount = detail.billable_cents ?? detail.amount_cents;
+      line.textContent = [date, child, type,
+        amount === undefined ? "" : euro.format(Number(amount || 0) / 100)
+      ].filter(Boolean).join(" · ");
+      detailList.appendChild(line);
+    });
+  }
+  card.appendChild(detailList);
+
+  const paymentsHeading = document.createElement("strong");
+  paymentsHeading.textContent = "Zahlungseingänge";
+  card.appendChild(paymentsHeading);
+  const paymentList = document.createElement("ul");
+  const payments = Array.isArray(item.payments) ? item.payments : [];
+  if (!payments.length) {
+    const empty = document.createElement("li");
+    empty.textContent = "Keine Zahlungseingänge hinterlegt.";
+    paymentList.appendChild(empty);
+  } else {
+    payments.forEach(payment => {
+      const line = document.createElement("li");
+      const allocations = Array.isArray(payment.allocations) ? payment.allocations : [];
+      const allocationText = allocations.length
+        ? allocations.map(allocation => String(allocation.applied_month || "").slice(0, 7) +
+            ": " + euro.format(Number(allocation.amount_cents || 0) / 100)).join("; ")
+        : "noch nicht verrechnet (Guthaben)";
+      line.textContent = "Eingang " + String(payment.payment_date || "") +
+        " · " + euro.format(Number(payment.amount_cents || 0) / 100) +
+        " · Zuordnung: " + allocationText;
+      paymentList.appendChild(line);
+    });
+  }
+  card.appendChild(paymentList);
+  result.appendChild(card);
+
+  staffFamilyBillingPdfData = item;
+  staffFamilyBillingPdfMonth = selectedMonth;
+  staffFamilyBillingPdfFamilyName = family.family_name || "Familie";
+  staffFamilyBillingPdfAccountName = accountName;
+  if (pdfButton) pdfButton.disabled = false;
+  status.textContent = "Einzelabrechnung geladen. Du kannst jetzt das PDF erstellen.";
+}
+
+function downloadStaffFamilyBillingPdf() {
+  if (!staffFamilyBillingPdfData || !staffFamilyBillingPdfMonth) {
+    alert("Bitte zuerst eine Familienabrechnung laden.");
+    return;
+  }
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    alert("Die PDF-Bibliothek konnte nicht geladen werden.");
+    return;
+  }
+
+  const item = staffFamilyBillingPdfData;
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const euro = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
+  const monthDate = new Date(staffFamilyBillingPdfMonth + "-01T12:00:00");
+  const monthLabel = monthDate.toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+  let y = 24;
+
+  function line(value, bold = false, indent = 20) {
+    pdf.setFont("helvetica", bold ? "bold" : "normal");
+    pdf.setFontSize(10);
+    const wrapped = pdf.splitTextToSize(String(value), 170 - (indent - 20));
+    wrapped.forEach(part => {
+      if (y > 270) {
+        pdf.addPage();
+        y = 22;
+      }
+      pdf.text(part, indent, y);
+      y += 6;
+    });
+  }
+
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(18);
+  pdf.text("Monatsabrechnung", 20, y);
+  y += 10;
+  line(staffFamilyBillingPdfFamilyName, true);
+  line(staffFamilyBillingPdfAccountName);
+  line(monthLabel, true);
+  y += 3;
+  pdf.line(20, y, 190, y);
+  y += 8;
+
+  const details = Array.isArray(item.details) ? item.details : [];
+  line("Buchungen", true);
+  details.forEach(detail => {
+    const date = detail.meal_date || detail.order_date || detail.date || "";
+    const child = detail.child_name || detail.child_full_name || detail.first_name || "Kind";
+    const type = detail.order_type || detail.order_type_label || detail.meal_type || "Buchung";
+    const amount = detail.billable_cents ?? detail.amount_cents;
+    line([date, child, type,
+      amount === undefined ? "" : euro.format(Number(amount || 0) / 100)
+    ].filter(Boolean).join(" · "), false, 24);
+  });
+
+  y += 3;
+  line("Zahlungseingänge", true);
+  const payments = Array.isArray(item.payments) ? item.payments : [];
+  if (!payments.length) line("Keine Zahlungseingänge hinterlegt.", false, 24);
+  payments.forEach(payment => {
+    const allocations = Array.isArray(payment.allocations) ? payment.allocations : [];
+    const allocationText = allocations.length
+      ? allocations.map(allocation => String(allocation.applied_month || "").slice(0, 7) +
+          ": " + euro.format(Number(allocation.amount_cents || 0) / 100)).join("; ")
+      : "noch nicht verrechnet (Guthaben)";
+    line("Eingang " + String(payment.payment_date || "") +
+      " · " + euro.format(Number(payment.amount_cents || 0) / 100) +
+      " · " + allocationText, false, 24);
+  });
+
+  y += 4;
+  pdf.line(20, y, 190, y);
+  y += 8;
+  line("Monatsforderung: " + euro.format(Number(item.due_cents || 0) / 100), true);
+  line("Im Monat zugeordnet: " + euro.format(Number(item.paid_cents || 0) / 100));
+  line("Monatsdifferenz: " + euro.format(Number(item.balance_cents || 0) / 100), true);
+  line("Gesamt offen: " + euro.format(Number(item.total_open_cents || 0) / 100));
+  line("Gesamt eingegangen: " + euro.format(Number(item.total_received_cents || 0) / 100));
+  line("Guthaben: " + euro.format(Number(item.credit_cents || 0) / 100));
+  y += 5;
+  line("Dies ist eine Testabrechnung. Sie ist noch keine Zahlungsaufforderung.");
+
+  const safeFamily = staffFamilyBillingPdfFamilyName.replace(/[^a-z0-9_-]+/gi, "-");
+  const safeAccount = staffFamilyBillingPdfAccountName.replace(/[^a-z0-9_-]+/gi, "-");
+  pdf.save("Abrechnung-" + safeFamily + "-" + safeAccount + "-" +
+    staffFamilyBillingPdfMonth + ".pdf");
+}
+
 async function testSingleFamilyBilling() {
   const status = document.getElementById("singleFamilyBillingTestStatus");
   const results = document.getElementById("singleFamilyBillingTestResults");
@@ -3215,7 +3577,10 @@ function showStaffTab(tab) {
   }
   if (tab === "weekly") loadCareWeeklyList();
   if (tab === "menu") loadManualMealBlocks();
-  if (tab === "billing") loadStaffMonthlyBilling();
+  if (tab === "billing") {
+    loadStaffMonthlyBilling();
+    loadStaffFamilyBillingOptions();
+  }
 
   document.getElementById("staffDailyTab").classList.toggle("active", tab === "daily");
   document.getElementById("staffWeeklyTab").classList.toggle("active", tab === "weekly");
