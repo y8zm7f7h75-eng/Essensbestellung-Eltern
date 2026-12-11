@@ -627,6 +627,13 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   <div id="parentBillingView" hidden>
 
   <h2 id="billingMonthHeading">Monatsabrechnung</h2>
+  <div id="parentBillingControls" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin:10px 0;">
+    <div>
+      <label for="parentBillingMonth">Abrechnungsmonat auswählen</label>
+      <input type="month" id="parentBillingMonth">
+    </div>
+    <button type="button" onclick="loadParentBilling()">Monat laden</button>
+  </div>
   <p id="monthlyStatus" class="note">Abrechnung wird geladen …</p>
   <div id="monthlySummary"></div>
   <div id="monthlyDetails"></div>
@@ -2332,11 +2339,23 @@ async function loadParentBilling() {
     return;
   }
 
+  const monthInput = document.getElementById("parentBillingMonth");
   const now = new Date();
-  const monthStart = now.getFullYear() + "-" +
-    String(now.getMonth() + 1).padStart(2, "0") + "-01";
+  const currentMonth = now.getFullYear() + "-" +
+    String(now.getMonth() + 1).padStart(2, "0");
+  if (monthInput) {
+    if (!monthInput.value) monthInput.value = currentMonth;
+    monthInput.max = currentMonth;
+  }
+  const selectedMonth = monthInput ? monthInput.value : currentMonth;
+  if (!/^\\d{4}-\\d{2}$/.test(selectedMonth) || selectedMonth > currentMonth) {
+    status.textContent = "Bitte einen gültigen vergangenen oder aktuellen Abrechnungsmonat auswählen.";
+    return;
+  }
+  const monthStart = selectedMonth + "-01";
+  const monthDate = new Date(monthStart + "T12:00:00");
   heading.textContent = "Monatsabrechnung " +
-    now.toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+    monthDate.toLocaleDateString("de-DE", { month: "long", year: "numeric" });
   status.textContent = "Abrechnung wird geladen …";
 
   const { data, error } = await window.appSupabase.rpc(
