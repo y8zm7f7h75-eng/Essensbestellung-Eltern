@@ -3904,7 +3904,29 @@ async function loadAdminChildren() {
           status.textContent = "Gespeichert.";
           await loadCareChildren();
         };
-        row.append(name, classSelect, colorSelect, save, status);
+        const archive = document.createElement("button");
+        archive.type = "button";
+        archive.textContent = "Kind archivieren";
+        archive.onclick = async () => {
+          if (!staffAuthenticated || staffRole !== "admin") {
+            status.textContent = "Nur Admins dürfen Kinder archivieren.";
+            return;
+          }
+          if (!window.confirm("Möchtest du " + name.textContent + " wirklich archivieren? Das Kind und seine bisherigen Daten bleiben erhalten.")) return;
+          archive.disabled = true;
+          status.textContent = "Kind wird archiviert …";
+          const { error: archiveChildError } = await window.appSupabase
+            .rpc("archive_child", { p_child_id: child.id });
+          archive.disabled = false;
+          if (archiveChildError) {
+            status.textContent = "Archivierung fehlgeschlagen: " + archiveChildError.message;
+            return;
+          }
+          status.textContent = "Kind wurde archiviert.";
+          await loadAdminChildren();
+          await loadCareChildren();
+        };
+        row.append(name, classSelect, colorSelect, save, archive, status);
         group.appendChild(row);
       });
       area.appendChild(group);
