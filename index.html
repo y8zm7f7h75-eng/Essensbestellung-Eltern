@@ -2873,6 +2873,22 @@ function renderStaffBilling(data) {
   document.getElementById("printStaffBillingFamiliesButton").disabled = familyRows.length === 0;
 }
 
+function formatStaffPaymentCancellation(payment) {
+  if (!payment || !payment.is_cancelled) return "";
+  const cancelledAt = payment.cancelled_at
+    ? new Date(payment.cancelled_at).toLocaleString("de-DE", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+      })
+    : "Zeitpunkt unbekannt";
+  return " · STORNIERT am " + cancelledAt +
+    " · Admin-ID: " + (payment.cancelled_by_user_id || "unbekannt") +
+    " · Grund: " + (payment.cancellation_reason || "nicht angegeben");
+}
+
 function renderStaffPaymentOverview(data) {
   const area = document.getElementById("staffPaymentOverview");
   const euro = new Intl.NumberFormat("de-DE", {
@@ -2972,7 +2988,8 @@ function renderStaffPaymentOverview(data) {
           "Eingang " + formatStaffBillingDate(payment.payment_date) +
           " · ursprünglich für " + String(payment.billing_month || "").slice(0, 7) +
           " · " + euro.format(Number(payment.amount_cents || 0) / 100) +
-          " · Zuordnung: " + allocationText;
+          " · Zuordnung: " + allocationText +
+          formatStaffPaymentCancellation(payment);
         paymentList.appendChild(item);
       });
       card.appendChild(paymentList);
@@ -3213,7 +3230,8 @@ async function loadStaffFamilyBilling() {
         : "noch nicht verrechnet (Guthaben)";
       line.textContent = "Eingang " + String(payment.payment_date || "") +
         " · " + euro.format(Number(payment.amount_cents || 0) / 100) +
-        " · Zuordnung: " + allocationText;
+        " · Zuordnung: " + allocationText +
+        formatStaffPaymentCancellation(payment);
       paymentList.appendChild(line);
     });
   }
@@ -3295,7 +3313,8 @@ function downloadStaffFamilyBillingPdf() {
       : "noch nicht verrechnet (Guthaben)";
     line("Eingang " + String(payment.payment_date || "") +
       " · " + euro.format(Number(payment.amount_cents || 0) / 100) +
-      " · " + allocationText, false, 24);
+      " · " + allocationText +
+      formatStaffPaymentCancellation(payment), false, 24);
   });
 
   y += 4;
@@ -3436,7 +3455,8 @@ async function testSingleFamilyBilling() {
         line.textContent =
           "Eingang " + String(payment.payment_date || "") +
           " · " + euro.format(Number(payment.amount_cents || 0) / 100) +
-          " · Zuordnung: " + allocationText;
+          " · Zuordnung: " + allocationText +
+          formatStaffPaymentCancellation(payment);
         paymentList.appendChild(line);
       });
     }
