@@ -662,7 +662,7 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 
   <button id="staffMenuTab" onclick="showStaffTab('menu')">Menüplan</button>
 
-  <button id="staffBillingTab" onclick="showStaffTab('billing')">Abrechnung</button>
+  <button id="staffBillingTab" hidden onclick="showStaffTab('billing')">Abrechnung</button>
 
   <button id="staffChildrenTab" hidden onclick="showStaffTab('children')">Kinder verwalten</button>
 
@@ -1116,6 +1116,10 @@ function setStaffAccess(allowed, role = null) {
   document.getElementById("adminSettings").hidden = !allowed || role !== "admin";
   document.getElementById("staffChildrenTab").hidden = !allowed || role !== "admin";
   document.getElementById("staffFamiliesTab").hidden = !allowed || role !== "admin";
+  document.getElementById("staffBillingTab").hidden = !allowed || role !== "admin";
+  if (allowed && role !== "admin" && !document.getElementById("staffBillingView").hidden) {
+    showStaffTab("daily");
+  }
 
   document.getElementById("careLogin").hidden = allowed || view !== "care";
   document.getElementById("parentLogoutButton").hidden = true;
@@ -3073,7 +3077,7 @@ async function loadStaffFamilyBillingOptions() {
   const select = document.getElementById("staffFamilyBillingFamily");
   const status = document.getElementById("staffFamilyBillingStatus");
   if (!select || !status || !window.appSupabase || !staffAuthenticated ||
-      !["staff", "admin"].includes(staffRole)) return;
+      staffRole !== "admin") return;
 
   select.replaceChildren();
   select.add(new Option("Familien werden geladen …", ""));
@@ -3109,6 +3113,10 @@ async function loadStaffFamilyBillingAccounts() {
   const status = document.getElementById("staffFamilyBillingStatus");
   const pdfButton = document.getElementById("staffFamilyBillingPdfButton");
   if (!familySelect || !accountSelect || !status) return;
+  if (!staffAuthenticated || staffRole !== "admin") {
+    status.textContent = "Keine Berechtigung für Familienabrechnungen.";
+    return;
+  }
 
   staffFamilyBillingPdfData = null;
   if (pdfButton) pdfButton.disabled = true;
@@ -3183,7 +3191,7 @@ async function loadStaffFamilyBilling() {
   const result = document.getElementById("staffFamilyBillingResult");
   const pdfButton = document.getElementById("staffFamilyBillingPdfButton");
 
-  if (!staffAuthenticated || !["staff", "admin"].includes(staffRole)) {
+  if (!staffAuthenticated || staffRole !== "admin") {
     status.textContent = "Keine Berechtigung für Familienabrechnungen.";
     return;
   }
@@ -3317,6 +3325,10 @@ async function loadStaffFamilyBilling() {
 }
 
 function downloadStaffFamilyBillingPdf() {
+  if (!staffAuthenticated || staffRole !== "admin") {
+    alert("Nur Admins dürfen Familienabrechnungen erstellen.");
+    return;
+  }
   if (!staffFamilyBillingPdfData || !staffFamilyBillingPdfMonth) {
     alert("Bitte zuerst eine Familienabrechnung laden.");
     return;
@@ -3546,7 +3558,7 @@ async function loadStaffMonthlyBilling() {
   const childPrint = document.getElementById("printStaffBillingChildrenButton");
   const familyPrint = document.getElementById("printStaffBillingFamiliesButton");
 
-  if (!staffAuthenticated || !["staff", "admin"].includes(staffRole)) {
+  if (!staffAuthenticated || staffRole !== "admin") {
     status.textContent = "Keine Berechtigung für die Betreuungsabrechnung.";
     return;
   }
@@ -3582,7 +3594,7 @@ async function loadStaffMonthlyBilling() {
   );
 
   if (requestId !== staffBillingRequestId) return;
-  if (!staffAuthenticated || !["staff", "admin"].includes(staffRole)) return;
+  if (!staffAuthenticated || staffRole !== "admin") return;
 
   if (error) {
     status.textContent = "Abrechnung konnte nicht geladen werden: " + error.message;
@@ -3641,6 +3653,10 @@ async function loadStaffMonthlyBilling() {
 }
 
 function printStaffBilling(type) {
+  if (!staffAuthenticated || staffRole !== "admin") {
+    alert("Nur Admins dürfen Abrechnungen drucken.");
+    return;
+  }
   if (!staffBillingData || !staffBillingLoadedMonth) {
     alert("Bitte zuerst eine Monatsabrechnung laden.");
     return;
@@ -3666,6 +3682,12 @@ function printStaffBilling(type) {
 }
 
 function showStaffTab(tab) {
+  if (!staffAuthenticated) return;
+  if ((tab === "billing" || tab === "children" || tab === "families") &&
+      staffRole !== "admin") {
+    showStaffTab("daily");
+    return;
+  }
   document.getElementById("staffDailyView").hidden = tab !== "daily";
   document.getElementById("staffWeeklyView").hidden = tab !== "weekly";
   document.getElementById("staffMenuView").hidden = tab !== "menu";
