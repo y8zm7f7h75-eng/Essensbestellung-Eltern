@@ -2889,6 +2889,59 @@ function formatStaffPaymentCancellation(payment) {
     " · Grund: " + (payment.cancellation_reason || "nicht angegeben");
 }
 
+async function cancelStaffFamilyPayment(paymentId, paymentDate, amountCents) {
+  if (!staffAuthenticated || staffRole !== "admin") {
+    alert("Nur Admins dürfen Zahlungen stornieren.");
+    return;
+  }
+  if (!window.appSupabase || !paymentId) {
+    alert("Die Zahlung kann nicht eindeutig zugeordnet werden.");
+    return;
+  }
+
+  const reason = window.prompt(
+    "Bitte den Grund für die vollständige Stornierung dieser Zahlung eingeben:"
+  );
+  if (reason === null) return;
+  if (!reason.trim()) {
+    alert("Ohne Stornierungsgrund kann die Zahlung nicht storniert werden.");
+    return;
+  }
+
+  const euro = new Intl.NumberFormat("de-DE", {
+    style: "currency",
+    currency: "EUR"
+  });
+  const confirmation = window.confirm(
+    "Möchtest du diese Zahlung wirklich vollständig stornieren?\n\n" +
+    "Zahlungseingang: " + String(paymentDate || "") + "\n" +
+    "Betrag: " + euro.format(Number(amountCents || 0) / 100) + "\n\n" +
+    "Die ursprüngliche Zahlung bleibt als storniert dokumentiert. " +
+    "Sie wird nicht mehr auf offene Beträge oder Guthaben angerechnet."
+  );
+  if (!confirmation) return;
+
+  const { data, error } = await window.appSupabase.rpc(
+    "cancel_family_payment",
+    {
+      p_payment_entry_id: paymentId,
+      p_reason: reason.trim()
+    }
+  );
+
+  if (error) {
+    alert("Die Zahlung wurde nicht storniert: " + error.message);
+    return;
+  }
+  if (!data) {
+    alert("Die Datenbank hat keine Stornierungsbestätigung zurückgegeben. Bitte den Status neu laden.");
+    return;
+  }
+
+  alert("Die Zahlung wurde vollständig storniert. Die Abrechnung wird aktualisiert.");
+  await loadStaffMonthlyBilling();
+}
+
 function renderStaffPaymentOverview(data) {
   const area = document.getElementById("staffPaymentOverview");
   const euro = new Intl.NumberFormat("de-DE", {
@@ -2990,6 +3043,23 @@ function renderStaffPaymentOverview(data) {
           " · " + euro.format(Number(payment.amount_cents || 0) / 100) +
           " · Zuordnung: " + allocationText +
           formatStaffPaymentCancellation(payment);
+
+        if (staffAuthenticated && staffRole === "admin" &&
+            !payment.is_cancelled && payment.payment_id) {
+          const cancelButton = document.createElement("button");
+          cancelButton.type = "button";
+          cancelButton.textContent = "Zahlung vollständig stornieren";
+          cancelButton.style.marginLeft = "8px";
+          cancelButton.addEventListener("click", () => {
+            cancelStaffFamilyPayment(
+              payment.payment_id,
+              payment.payment_date,
+              payment.amount_cents
+            );
+          });
+          item.appendChild(document.createTextNode(" "));
+          item.appendChild(cancelButton);
+        }
         paymentList.appendChild(item);
       });
       card.appendChild(paymentList);
