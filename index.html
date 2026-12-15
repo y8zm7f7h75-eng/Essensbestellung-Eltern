@@ -980,7 +980,7 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
         <div><label for="staffPaymentEntryAccount">Elternkonto / Abrechnung</label><select id="staffPaymentEntryAccount"><option value="">Zuerst Familie auswählen</option></select></div>
         <div><label for="staffPaymentEntryDate">Zahlungsdatum</label><input type="date" id="staffPaymentEntryDate"></div>
         <div><label for="staffPaymentEntryMonth">Vorgesehener Abrechnungsmonat</label><input type="month" id="staffPaymentEntryMonth"></div>
-        <div><label for="staffPaymentEntryAmount">Betrag in Euro</label><input type="number" id="staffPaymentEntryAmount" min="0.01" step="0.01" inputmode="decimal" placeholder="z. B. 25,00"></div>
+        <div><label for="staffPaymentEntryAmount">Betrag</label><div style="display:flex;align-items:center;gap:6px;"><input type="text" id="staffPaymentEntryAmount" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="z. B. 25,00" aria-label="Betrag in Euro" style="width:130px;"><span aria-hidden="true">€</span></div></div>
         <div style="flex:1;min-width:180px;"><label for="staffPaymentEntryNote">Notiz (optional)</label><input type="text" id="staffPaymentEntryNote" maxlength="500" placeholder="z. B. Überweisung vom …"></div>
       </div>
       <button type="button" id="saveStaffPaymentEntryButton" onclick="saveStaffPaymentEntry()">Zahlung speichern</button>
@@ -3215,7 +3215,7 @@ async function saveStaffPaymentEntry() {
   const amountText = document.getElementById("staffPaymentEntryAmount").value.trim().replace(",", ".");
   const note = document.getElementById("staffPaymentEntryNote").value.trim();
   const family = (staffBillingFamilies || []).find(item => item.id === familyId);
-  const amount = Number(amountText);
+  const amount = /^\d+(?:\.\d{1,2})?$/.test(amountText) ? Number(amountText) : NaN;
   if (!family || !accountValue) {
     status.textContent = "Bitte Familie und Abrechnungskonto auswählen.";
     return;
