@@ -3252,9 +3252,15 @@ async function saveStaffPaymentEntry() {
     status.textContent = "Die Datenbank hat keine Zahlungsbestätigung zurückgegeben. Bitte zuerst die Zahlungsübersicht prüfen.";
     return;
   }
+  document.getElementById("staffPaymentEntryFamily").value = "";
+  document.getElementById("staffPaymentEntryAccount").replaceChildren(
+    new Option("Zuerst Familie auswählen", "")
+  );
+  document.getElementById("staffPaymentEntryDate").value = "";
+  document.getElementById("staffPaymentEntryMonth").value = "";
   document.getElementById("staffPaymentEntryAmount").value = "";
   document.getElementById("staffPaymentEntryNote").value = "";
-  status.textContent = "Zahlung wurde gespeichert. Die Zahlungsübersicht wird aktualisiert.";
+  status.textContent = "Zahlung wurde gespeichert. Alle Eingabefelder wurden zurückgesetzt. Die Zahlungsübersicht wird aktualisiert.";
   await loadStaffMonthlyBilling();
 }
 
