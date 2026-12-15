@@ -869,6 +869,13 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
   <h2>Betreuungsabrechnung</h2>
   <p class="note">Monatsübersicht für Betreuung und Admin. Es werden nur Kinder und Familien mit Buchungen im ausgewählten Monat angezeigt.</p>
 
+  <div id="staffBillingSubtabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;">
+    <button type="button" class="active" id="staffBillingOrdersTab" onclick="showStaffBillingSubtab('orders')">Monatsabrechnung</button>
+    <button type="button" id="staffBillingPaymentsTab" onclick="showStaffBillingSubtab('payments')">Zahlungsübersicht</button>
+    <button type="button" id="staffBillingBookingTab" onclick="showStaffBillingSubtab('booking')">Zahlungen buchen</button>
+  </div>
+
+  <div id="staffBillingOrdersPanel">
   <div id="staffBillingControls">
     <label for="staffBillingMonth">Monat auswählen</label>
     <input type="month" id="staffBillingMonth">
@@ -889,14 +896,6 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
     <h3>Abrechnung je Familie</h3>
     <button type="button" id="printStaffBillingFamiliesButton" onclick="printStaffBilling('families')" disabled>Familientabelle drucken</button>
     <div id="staffBillingFamiliesTable"></div>
-  </section>
-
-  <hr>
-
-  <section id="staffPaymentOverviewSection">
-    <h3>Zahlungsübersicht je Elternkonto</h3>
-    <p class="note">Hier werden Monatsforderungen, Zahlungseingänge, offene Beträge und vorhandenes Guthaben angezeigt. Bei getrennter Abrechnung wird jedes Elternkonto einzeln geführt.</p>
-    <div id="staffPaymentOverview"></div>
   </section>
 
   <hr>
@@ -933,6 +932,32 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
     <p id="singleFamilyBillingTestStatus" class="note" role="status" aria-live="polite">Bitte zuerst einen Abrechnungsmonat auswählen.</p>
     <div id="singleFamilyBillingTestResults"></div>
   </section>
+  </div>
+
+  <div id="staffBillingPaymentsPanel" hidden>
+    <section id="staffPaymentOverviewSection">
+      <h3>Zahlungsübersicht je Elternkonto</h3>
+      <p class="note">Hier werden Monatsforderungen, Zahlungseingänge, offene Beträge und vorhandenes Guthaben angezeigt. Bei getrennter Abrechnung wird jedes Elternkonto einzeln geführt.</p>
+      <div id="staffPaymentOverview"></div>
+    </section>
+  </div>
+
+  <div id="staffBillingBookingPanel" hidden>
+    <section>
+      <h3>Neue Zahlung erfassen</h3>
+      <p class="note">Hier werden eingegangene Überweisungen manuell erfasst. Die Zahlung wird zuerst dem ausgewählten Abrechnungsmonat zugeordnet; ein verbleibender Betrag wird nach der festgelegten Zahlungslogik auf weitere offene Positionen verteilt oder als Guthaben geführt.</p>
+      <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;">
+        <div><label for="staffPaymentEntryFamily">Familie</label><select id="staffPaymentEntryFamily" onchange="loadStaffPaymentEntryAccounts()"><option value="">Familien werden geladen …</option></select></div>
+        <div><label for="staffPaymentEntryAccount">Elternkonto / Abrechnung</label><select id="staffPaymentEntryAccount"><option value="">Zuerst Familie auswählen</option></select></div>
+        <div><label for="staffPaymentEntryDate">Zahlungsdatum</label><input type="date" id="staffPaymentEntryDate"></div>
+        <div><label for="staffPaymentEntryMonth">Vorgesehener Abrechnungsmonat</label><input type="month" id="staffPaymentEntryMonth"></div>
+        <div><label for="staffPaymentEntryAmount">Betrag in Euro</label><input type="number" id="staffPaymentEntryAmount" min="0.01" step="0.01" inputmode="decimal" placeholder="z. B. 25,00"></div>
+        <div style="flex:1;min-width:180px;"><label for="staffPaymentEntryNote">Notiz (optional)</label><input type="text" id="staffPaymentEntryNote" maxlength="500" placeholder="z. B. Überweisung vom …"></div>
+      </div>
+      <button type="button" id="saveStaffPaymentEntryButton" onclick="saveStaffPaymentEntry()">Zahlung speichern</button>
+      <p id="staffPaymentEntryStatus" class="note" role="status" aria-live="polite">Bitte Familie, Abrechnungskonto und Zahlungsdaten auswählen.</p>
+    </section>
+  </div>
 </div>
 
 <div id="staffChildrenView" hidden>
@@ -3073,6 +3098,137 @@ function renderStaffPaymentOverview(data) {
   });
 }
 
+function showStaffBillingSubtab(tab) {
+  if (!staffAuthenticated || staffRole !== "admin") return;
+  const panels = {
+    orders: document.getElementById("staffBillingOrdersPanel"),
+    payments: document.getElementById("staffBillingPaymentsPanel"),
+    booking: document.getElementById("staffBillingBookingPanel")
+  };
+  Object.entries(panels).forEach(([key, panel]) => {
+    if (panel) panel.hidden = key !== tab;
+  });
+  document.getElementById("staffBillingOrdersTab").classList.toggle("active", tab === "orders");
+  document.getElementById("staffBillingPaymentsTab").classList.toggle("active", tab === "payments");
+  document.getElementById("staffBillingBookingTab").classList.toggle("active", tab === "booking");
+  if (tab === "booking") populateStaffPaymentEntryFamilies();
+}
+
+function populateStaffPaymentEntryFamilies() {
+  const select = document.getElementById("staffPaymentEntryFamily");
+  if (!select) return;
+  select.replaceChildren(new Option("Bitte Familie auswählen", ""));
+  (staffBillingFamilies || []).forEach(family => {
+    const suffix = family.archived_at ? " (Archiv)" : "";
+    select.add(new Option((family.family_name || "Familie ohne Namen") + suffix, family.id));
+  });
+  if (!staffBillingFamilies || !staffBillingFamilies.length) select.replaceChildren(new Option("Keine Familien geladen", ""));
+}
+
+async function loadStaffPaymentEntryAccounts() {
+  const familySelect = document.getElementById("staffPaymentEntryFamily");
+  const accountSelect = document.getElementById("staffPaymentEntryAccount");
+  const status = document.getElementById("staffPaymentEntryStatus");
+  if (!familySelect || !accountSelect || !staffAuthenticated || staffRole !== "admin") return;
+  accountSelect.replaceChildren();
+  const family = (staffBillingFamilies || []).find(item => item.id === familySelect.value);
+  if (!family) {
+    accountSelect.add(new Option("Zuerst Familie auswählen", ""));
+    return;
+  }
+  if (family.billing_mode === "shared") {
+    accountSelect.add(new Option("Gemeinsames Familienkonto", "shared"));
+    return;
+  }
+  if (family.billing_mode !== "separate") {
+    accountSelect.add(new Option("Abrechnungsmodus nicht festgelegt", ""));
+    if (status) status.textContent = "Für diese Familie ist kein gültiger Abrechnungsmodus hinterlegt.";
+    return;
+  }
+  if (status) status.textContent = "Elternkonten werden geladen …";
+  const { data: members, error: memberError } = await window.appSupabase.from("family_members").select("user_id").eq("family_id", family.id);
+  if (memberError) {
+    accountSelect.add(new Option("Elternkonten konnten nicht geladen werden", ""));
+    if (status) status.textContent = "Elternkonten konnten nicht geladen werden: " + memberError.message;
+    return;
+  }
+  const userIds = (members || []).map(member => member.user_id);
+  if (!userIds.length) {
+    accountSelect.add(new Option("Keine Elternkonten vorhanden", ""));
+    return;
+  }
+  const { data: profiles, error: profileError } = await window.appSupabase.from("parent_profiles").select("user_id, first_name, last_name").in("user_id", userIds);
+  if (profileError) {
+    accountSelect.add(new Option("Namen konnten nicht geladen werden", ""));
+    if (status) status.textContent = "Elternnamen konnten nicht geladen werden: " + profileError.message;
+    return;
+  }
+  const profileMap = new Map((profiles || []).map(profile => [profile.user_id, profile]));
+  accountSelect.add(new Option("Bitte Elternkonto auswählen", ""));
+  userIds.forEach(userId => {
+    const profile = profileMap.get(userId);
+    const label = profile ? [profile.first_name, profile.last_name].filter(Boolean).join(" ") : "Elternkonto";
+    accountSelect.add(new Option(label || "Elternkonto", userId));
+  });
+}
+
+async function saveStaffPaymentEntry() {
+  const status = document.getElementById("staffPaymentEntryStatus");
+  const button = document.getElementById("saveStaffPaymentEntryButton");
+  if (!staffAuthenticated || staffRole !== "admin") {
+    if (status) status.textContent = "Nur Admins dürfen Zahlungen erfassen.";
+    return;
+  }
+  const familyId = document.getElementById("staffPaymentEntryFamily").value;
+  const accountValue = document.getElementById("staffPaymentEntryAccount").value;
+  const paymentDate = document.getElementById("staffPaymentEntryDate").value;
+  const month = document.getElementById("staffPaymentEntryMonth").value;
+  const amountText = document.getElementById("staffPaymentEntryAmount").value.trim().replace(",", ".");
+  const note = document.getElementById("staffPaymentEntryNote").value.trim();
+  const family = (staffBillingFamilies || []).find(item => item.id === familyId);
+  const amount = Number(amountText);
+  if (!family || !accountValue) {
+    status.textContent = "Bitte Familie und Abrechnungskonto auswählen.";
+    return;
+  }
+  if ((family.billing_mode === "shared") !== (accountValue === "shared")) {
+    status.textContent = "Das ausgewählte Konto passt nicht zum Abrechnungsmodus der Familie.";
+    return;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    status.textContent = "Bitte ein gültiges Zahlungsdatum und einen Abrechnungsmonat auswählen.";
+    return;
+  }
+  if (!Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) <= 0) {
+    status.textContent = "Bitte einen gültigen Betrag größer als 0,00 € eingeben.";
+    return;
+  }
+  const ownerUserId = accountValue === "shared" ? null : accountValue;
+  if (button) button.disabled = true;
+  status.textContent = "Zahlung wird gespeichert …";
+  const { data, error } = await window.appSupabase.rpc("record_family_payment", {
+    p_family_id: family.id,
+    p_owner_user_id: ownerUserId,
+    p_payment_date: paymentDate,
+    p_billing_month: month + "-01",
+    p_amount_cents: Math.round(amount * 100),
+    p_note: note || null
+  });
+  if (button) button.disabled = false;
+  if (error) {
+    status.textContent = "Zahlung konnte nicht gespeichert werden: " + error.message;
+    return;
+  }
+  if (!data) {
+    status.textContent = "Die Datenbank hat keine Zahlungsbestätigung zurückgegeben. Bitte zuerst die Zahlungsübersicht prüfen.";
+    return;
+  }
+  document.getElementById("staffPaymentEntryAmount").value = "";
+  document.getElementById("staffPaymentEntryNote").value = "";
+  status.textContent = "Zahlung wurde gespeichert. Die Zahlungsübersicht wird aktualisiert.";
+  await loadStaffMonthlyBilling();
+}
+
 async function loadStaffFamilyBillingOptions() {
   const select = document.getElementById("staffFamilyBillingFamily");
   const status = document.getElementById("staffFamilyBillingStatus");
@@ -3105,6 +3261,7 @@ async function loadStaffFamilyBillingOptions() {
   status.textContent = staffBillingFamilies.length
     ? "Familie auswählen. Der Abrechnungsmonat steht oben in der Betreuungsabrechnung."
     : "Es sind keine Familien vorhanden.";
+  populateStaffPaymentEntryFamilies();
 }
 
 async function loadStaffFamilyBillingAccounts() {
