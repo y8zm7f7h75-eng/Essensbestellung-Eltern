@@ -3471,7 +3471,7 @@ async function loadStaffFamilyBilling() {
       const line = document.createElement("li");
       const date = detail.meal_date || detail.order_date || detail.date || "";
       const child = detail.child_name || detail.child_full_name || detail.first_name || "Kind";
-      const type = detail.booking_type || detail.order_type || detail.order_type_label || detail.meal_type || "Buchung";
+      const type = detail.type || detail.booking_type || detail.order_type || detail.order_type_label || detail.meal_type || "Buchung";
       const amount = detail.billable_cents ?? detail.amount_cents;
       line.textContent = [date, child, type,
         amount === undefined ? "" : euro.format(Number(amount || 0) / 100)
@@ -3568,7 +3568,7 @@ function downloadStaffFamilyBillingPdf() {
   details.forEach(detail => {
     const date = detail.meal_date || detail.order_date || detail.date || "";
     const child = detail.child_name || detail.child_full_name || detail.first_name || "Kind";
-    const type = detail.booking_type || detail.order_type || detail.order_type_label || detail.meal_type || "Buchung";
+    const type = detail.type || detail.booking_type || detail.order_type || detail.order_type_label || detail.meal_type || "Buchung";
     const amount = detail.billable_cents ?? detail.amount_cents;
     line([date, child, type,
       amount === undefined ? "" : euro.format(Number(amount || 0) / 100)
@@ -3697,7 +3697,7 @@ async function testSingleFamilyBilling() {
         const line = document.createElement("li");
         const date = detail.meal_date || detail.order_date || detail.date || "";
         const child = detail.child_name || detail.child_full_name || detail.first_name || "Kind";
-        const type = detail.booking_type || detail.order_type || detail.order_type_label || detail.meal_type || "Buchung";
+        const type = detail.type || detail.booking_type || detail.order_type || detail.order_type_label || detail.meal_type || "Buchung";
         const amount = detail.billable_cents ?? detail.amount_cents;
         line.textContent = [date, child, type,
           amount === undefined ? "" : euro.format(Number(amount || 0) / 100)
