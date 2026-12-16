@@ -1542,8 +1542,7 @@ async function loadCareChildren() {
       const order = document.createElement("span");
       order.className = "care-child-order";
       order.textContent =
-        orderData.order_type === "meal" ? "X" :
-        orderData.order_source === "care_spontaneous" ? "sS" : "S";
+        orderData.order_type === "meal" ? "X" : "S";
 
       const button = document.createElement("button");
       button.className = "care-not-coming-button";
@@ -1582,7 +1581,8 @@ async function loadCareChildren() {
     const comesExtraChildren = careChildren.filter(child => {
       const order = orderMap[child.id];
       return order && !order.cancelled_at &&
-        order.order_source === "care_spontaneous";
+        order.order_source === "care_spontaneous" &&
+        order.order_type === "own_food";
     });
 
     comesExtraChildren.forEach(child => {
@@ -1593,7 +1593,7 @@ async function loadCareChildren() {
         (["blue", "green", "yellow", "red"].includes(child.cohortColor)
           ? " cohort-" + child.cohortColor : "");
       label.textContent = child.name +
-        (child.classLevel ? " · Klasse " + child.classLevel : "") + " – sS";
+        (child.classLevel ? " · Klasse " + child.classLevel : "") + " – S";
       row.appendChild(label);
       comesExtraArea.appendChild(row);
     });
@@ -4388,7 +4388,7 @@ async function loadCareWeeklyList() {
 
   const { data: orderRows, error: orderError } = await window.appSupabase
     .from("meal_orders")
-    .select("child_id, meal_date, order_type, order_source, cancelled_at")
+    .select("child_id, meal_date, order_type, order_source, cancelled_at, created_at")
     .gte("meal_date", firstDate)
     .lte("meal_date", lastDate);
   if (orderError) {
@@ -4525,34 +4525,41 @@ async function loadCareWeeklyList() {
         const order = orderMap[child.id + "_" + dateKey];
         const cell = document.createElement("td");
         cell.className = "weekly-day-cell";
-        if (order && !order.cancelled_at) {
-          if (order.order_source === "care_spontaneous" && order.order_type === "own_food") {
-            cell.textContent = "sS";
-          } else if (order.order_type === "meal") {
-            cell.textContent = "X";
-          } else if (order.order_type === "own_food") {
-            cell.textContent = "S";
+        if (order && order.cancelled_at) {
+          cell.textContent = order.order_type === "meal" ? "X → St" : "S → St";
+        } else if (order && order.order_type === "meal") {
+          cell.textContent = "X";
+        } else if (order && order.order_type === "own_food") {
+          let showOwnFood = order.order_source === "care_spontaneous";
+          if (!showOwnFood && order.created_at) {
+            const mealWeekMonday = new Date(date);
+            mealWeekMonday.setDate(mealWeekMonday.getDate() - ((mealWeekMonday.getDay() + 6) % 7));
+            const printCutoff = new Date(mealWeekMonday);
+            printCutoff.setDate(printCutoff.getDate() - 3);
+            printCutoff.setHours(11, 0, 0, 0);
+            showOwnFood = new Date(order.created_at) < printCutoff;
           }
+          if (showOwnFood) cell.textContent = "S";
         } else if (!order) {
           const button = document.createElement("button");
           button.type = "button";
           button.className = "weekly-ss-button";
-          button.textContent = "sS";
-          button.title = "Spontanes Eigenessen für " +
+          button.textContent = "S";
+          button.title = "Eigenes Essen für " +
             [child.first_name, child.last_name].filter(Boolean).join(" ") +
             " am " + date.toLocaleDateString("de-DE") + " eintragen";
           button.setAttribute("aria-label", button.title);
           button.onclick = async () => {
             const childName = [child.first_name, child.last_name].filter(Boolean).join(" ");
             const dateLabel = date.toLocaleDateString("de-DE");
-            if (!confirm("Für " + childName + " am " + dateLabel + " sS eintragen?")) return;
+            if (!confirm("Für " + childName + " am " + dateLabel + " S eintragen?")) return;
             button.disabled = true;
             const { error: saveError } = await window.appSupabase.rpc(
               "save_care_spontaneous_own_food",
               { p_child_id: child.id, p_meal_date: dateKey }
             );
             if (saveError) {
-              alert("sS konnte nicht eingetragen werden: " + saveError.message);
+              alert("S konnte nicht eingetragen werden: " + saveError.message);
               button.disabled = false;
               return;
             }
