@@ -2297,8 +2297,22 @@ button.className =
     : value === "–" && !currentSelection
       ? " no-order"
       : "");
+        const now = new Date();
+        const mealDayEleven = mealDate
+          ? new Date(mealDate + "T11:00:00")
+          : null;
+        const afterCutoff = now >= cutoff;
+        const sWindowOpen = mealDayEleven && now < mealDayEleven;
+
         button.disabled =
-          !parentAuthenticated || view !== "parent" || new Date() >= cutoff;
+          !parentAuthenticated ||
+          view !== "parent" ||
+          (afterCutoff && (
+            value === "X" ||
+            (value === "S" && currentSelection === "X") ||
+            (value === "–" && currentSelection !== "S")
+          )) ||
+          (value === "S" && !sWindowOpen);
 
         button.onclick = () => {
   orders[key(child.id, day)] = value === "–" ? "" : value;
@@ -5605,7 +5619,7 @@ async function loadAvailableMenuPlan() {
     .from("meal_plan_weeks")
     .select("id, week_start, status, order_cutoff_at, flyer_object_path")
     .eq("status", "released")
-    .gt("order_cutoff_at", new Date().toISOString())
+    .or(`order_cutoff_at.gt.${new Date().toISOString()},week_start.eq.${selectionWeekStart}`)
     .order("week_start", { ascending: true })
     .limit(1);
 
