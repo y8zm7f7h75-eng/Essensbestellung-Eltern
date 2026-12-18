@@ -2368,7 +2368,7 @@ button.className =
           view !== "parent" ||
           (afterCutoff && (
             value === "X" ||
-            (value === "S" && currentSelection === "X") ||
+            (value === "S" && currentSelection !== "S") ||
             (value === "–" && currentSelection !== "S")
           )) ||
           (value === "S" && !sWindowOpen);
