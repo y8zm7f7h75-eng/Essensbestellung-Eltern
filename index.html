@@ -5683,7 +5683,7 @@ async function loadCurrentWeekOrders() {
     const orderKey = order.child_id + "_" + order.meal_date;
 
     orderMap[orderKey] = order.cancelled_at
-      ? "Storniert"
+      ? (order.order_type === "meal" ? "X→St" : "S→St")
       : order.order_type === "meal"
         ? "X"
         : order.order_type === "own_food"
