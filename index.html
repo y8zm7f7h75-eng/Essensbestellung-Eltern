@@ -1153,6 +1153,7 @@ const weekdays = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag"];
 
 let orders = {};
 let parentOrderRecords = {};
+const spontaneousParentSLocks = new Set();
 
 let cancellations = {};
 let savedOrderSnapshots = {};
@@ -2408,6 +2409,7 @@ button.className =
       spontaneousButton.setAttribute("aria-pressed", isOwnParentS ? "true" : "false");
       spontaneousButton.title = isOwnParentS ? "Eigenes Essen (S) abwählen" : "Eigenes Essen (S) eintragen";
       spontaneousButton.disabled = !parentAuthenticated || view !== "parent" || !mealDate ||
+        spontaneousParentSLocks.has(child.id + "|" + mealDate) ||
         !spontaneousWindowOpen || !!spontaneousClosedMessage ||
         (hasAnySavedOrder && !isOwnParentS) ||
         (!isOwnParentS && !!selected(child.id, day));
@@ -5127,6 +5129,11 @@ function renderAll() {
   }
   const mealDate = mealDateForDay(day);
   if (!mealDate) { status.textContent = "Für diesen Tag ist kein Datum geladen."; return; }
+  const lockKey = childId + "|" + mealDate;
+  if (spontaneousParentSLocks.has(lockKey)) {
+    status.textContent = "Bitte kurz warten – die vorherige S-Aktion wird noch verarbeitet.";
+    return;
+  }
   const record = parentOrderRecords[childId]?.[day] || null;
   const isOwnParentS = !!record && !record.cancelled_at &&
     record.order_type === "own_food" && record.order_source === "parent" &&
@@ -5140,19 +5147,29 @@ function renderAll() {
   if (new Date() >= new Date(mealDate + "T11:00:00")) {
     status.textContent = "S kann nur bis 11:00 Uhr am Essenstag geändert werden."; return;
   }
+
+  spontaneousParentSLocks.add(lockKey);
   button.disabled = true;
   status.textContent = isOwnParentS ? "S wird abgemeldet …" : "S wird eingetragen …";
-  const {error} = await window.appSupabase.rpc("save_parent_meal_order", {
-    p_child_id: childId, p_meal_date: mealDate, p_order_type: isOwnParentS ? null : "own_food",
-    p_is_spontaneous_parent_s: true
-  });
-  if (error) {
-    status.textContent = "S konnte nicht gespeichert werden: " + error.message;
-    button.disabled = false; return;
+  try {
+    const {error} = await window.appSupabase.rpc("save_parent_meal_order", {
+      p_child_id: childId, p_meal_date: mealDate, p_order_type: isOwnParentS ? null : "own_food",
+      p_is_spontaneous_parent_s: true
+    });
+    if (error) {
+      status.textContent = "S konnte nicht gespeichert werden: " + error.message;
+      return;
+    }
+    status.textContent = isOwnParentS ? "S wurde abgemeldet." :
+      "S wurde eingetragen. Das Kind erscheint in der Tagesliste und unter „Kommt heute“.";
+    await loadParentOrders();
+  } catch (err) {
+    status.textContent = "S konnte nicht gespeichert werden: " + (err?.message || "Unbekannter Fehler");
+  } finally {
+    spontaneousParentSLocks.delete(lockKey);
+    if (button.isConnected) button.disabled = false;
+    if (typeof renderAll === "function") renderAll();
   }
-  status.textContent = isOwnParentS ? "S wurde abgemeldet." :
-    "S wurde eingetragen. Das Kind erscheint in der Tagesliste und unter „Kommt heute“.";
-  await loadParentOrders();
 }
 
 async function saveChildOrders(childId, card) {
