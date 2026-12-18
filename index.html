@@ -1420,7 +1420,7 @@ async function loadCareChildren() {
 
   const { data: selectedOrders, error: ordersError } = await window.appSupabase
     .from("meal_orders")
-    .select("child_id, order_type, order_source, created_at, cancelled_at")
+    .select("child_id, order_type, order_source, created_at, cancelled_at, is_spontaneous_parent_s")
     .eq("meal_date", selectedDate);
 
   if (ordersError) {
@@ -1610,8 +1610,10 @@ async function loadCareChildren() {
       const order = orderMap[child.id];
       if (!order || order.cancelled_at || order.order_type !== "own_food") return false;
       if (order.order_source === "care_spontaneous") return true;
-      return order.order_source === "parent" && regularCutoff &&
-        order.created_at && new Date(order.created_at) >= regularCutoff;
+      return order.order_source === "parent" && (
+        order.is_spontaneous_parent_s === true ||
+        (regularCutoff && order.created_at && new Date(order.created_at) >= regularCutoff)
+      );
     });
 
     comesExtraChildren.forEach(child => {
@@ -2396,7 +2398,7 @@ button.className =
       const savedRecord = parentOrderRecords[child.id]?.[day] || null;
       const isOwnParentS = !!savedRecord && !savedRecord.cancelled_at &&
         savedRecord.order_type === "own_food" && savedRecord.order_source === "parent" &&
-        savedRecord.ordered_by_user_id === parentUserId;
+        savedRecord.is_spontaneous_parent_s === true && savedRecord.ordered_by_user_id === parentUserId;
       const hasAnySavedOrder = !!savedRecord;
       const mealDayEleven = mealDate ? new Date(mealDate + "T11:00:00") : null;
       const spontaneousWindowOpen = mealDayEleven && new Date() < mealDayEleven;
@@ -5128,7 +5130,7 @@ function renderAll() {
   const record = parentOrderRecords[childId]?.[day] || null;
   const isOwnParentS = !!record && !record.cancelled_at &&
     record.order_type === "own_food" && record.order_source === "parent" &&
-    record.ordered_by_user_id === parentUserId;
+    record.is_spontaneous_parent_s === true && record.ordered_by_user_id === parentUserId;
   if (record && !isOwnParentS) {
     status.textContent = "Für diesen Tag besteht bereits eine andere Buchung. Sie wurde nicht verändert."; return;
   }
@@ -5141,7 +5143,8 @@ function renderAll() {
   button.disabled = true;
   status.textContent = isOwnParentS ? "S wird abgemeldet …" : "S wird eingetragen …";
   const {error} = await window.appSupabase.rpc("save_parent_meal_order", {
-    p_child_id: childId, p_meal_date: mealDate, p_order_type: isOwnParentS ? null : "own_food"
+    p_child_id: childId, p_meal_date: mealDate, p_order_type: isOwnParentS ? null : "own_food",
+    p_is_spontaneous_parent_s: true
   });
   if (error) {
     status.textContent = "S konnte nicht gespeichert werden: " + error.message;
@@ -5341,7 +5344,7 @@ async function loadParentOrders() {
 
   const { data, error } = await window.appSupabase
     .from("meal_orders")
-    .select("child_id, meal_date, order_type, order_source, ordered_by_user_id, cancelled_at")
+    .select("child_id, meal_date, order_type, order_source, ordered_by_user_id, cancelled_at, is_spontaneous_parent_s")
     .in("child_id", childIds)
     .gte("meal_date", firstDate)
     .lte("meal_date", lastDate);
@@ -5361,7 +5364,8 @@ async function loadParentOrders() {
     if (!parentOrderRecords[order.child_id]) parentOrderRecords[order.child_id] = {};
     parentOrderRecords[order.child_id][day] = {
       order_type: order.order_type, order_source: order.order_source,
-      ordered_by_user_id: order.ordered_by_user_id, cancelled_at: order.cancelled_at
+      ordered_by_user_id: order.ordered_by_user_id, cancelled_at: order.cancelled_at,
+      is_spontaneous_parent_s: order.is_spontaneous_parent_s
     };
     const orderKey = key(order.child_id, day);
 
@@ -5640,7 +5644,7 @@ async function loadCurrentWeekOrders() {
 
   const { data, error } = await window.appSupabase
     .from("meal_orders")
-    .select("child_id, meal_date, order_type, order_source, ordered_by_user_id, cancelled_at")
+    .select("child_id, meal_date, order_type, order_source, ordered_by_user_id, cancelled_at, is_spontaneous_parent_s")
     .in("child_id", childIds)
     .gte("meal_date", firstDate)
     .lte("meal_date", lastDate);
