@@ -1362,6 +1362,23 @@ async function loadCareChildren() {
   }
   const selectedDate = careSelectedDate;
 
+  const selectedDay = new Date(selectedDate + "T12:00:00");
+  const selectedMonday = new Date(selectedDay);
+  selectedMonday.setDate(selectedMonday.getDate() - ((selectedMonday.getDay() + 6) % 7));
+  const selectedWeekStart = localDateISO(selectedMonday);
+  const { data: selectedWeek, error: selectedWeekError } = await window.appSupabase
+    .from("meal_plan_weeks")
+    .select("order_cutoff_at")
+    .eq("week_start", selectedWeekStart)
+    .maybeSingle();
+  if (selectedWeekError) {
+    area.textContent = "Bestellschluss konnte nicht geprüft werden: " + selectedWeekError.message;
+    return;
+  }
+  const regularCutoff = selectedWeek?.order_cutoff_at
+    ? new Date(selectedWeek.order_cutoff_at)
+    : null;
+
   daySelect.innerHTML = "";
   selectableDays.forEach(date => {
     const option = document.createElement("option");
@@ -1588,23 +1605,6 @@ async function loadCareChildren() {
     if (presentChildren.length === 0) {
       area.textContent = "Für diesen Tag gibt es keine aktiven Essens- oder Eigenessen-Einträge.";
     }
-
-    const selectedDay = new Date(selectedDate + "T12:00:00");
-    const selectedMonday = new Date(selectedDay);
-    selectedMonday.setDate(selectedMonday.getDate() - ((selectedMonday.getDay() + 6) % 7));
-    const selectedWeekStart = localDateISO(selectedMonday);
-    const { data: selectedWeek, error: selectedWeekError } = await window.appSupabase
-      .from("meal_plan_weeks")
-      .select("order_cutoff_at")
-      .eq("week_start", selectedWeekStart)
-      .maybeSingle();
-    if (selectedWeekError) {
-      comesExtraArea.textContent = "Bestellschluss konnte nicht geprüft werden: " + selectedWeekError.message;
-      return;
-    }
-    const regularCutoff = selectedWeek?.order_cutoff_at
-      ? new Date(selectedWeek.order_cutoff_at)
-      : null;
 
     const comesExtraChildren = careChildren.filter(child => {
       const order = orderMap[child.id];
