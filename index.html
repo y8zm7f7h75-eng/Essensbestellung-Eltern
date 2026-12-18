@@ -1731,6 +1731,17 @@ function subscribeAttendanceRealtime() {
         if (staffAuthenticated) loadCareChildren();
       }
     )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "meal_orders"
+      },
+      () => {
+        if (staffAuthenticated) loadCareChildren();
+      }
+    )
 
     .subscribe();
 }
