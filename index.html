@@ -146,6 +146,16 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
 }
 
+.parent-order-columns{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(190px,.85fr);gap:16px;align-items:start}
+.parent-order-column{min-width:0}
+.spontaneous-order-column{padding:10px;border:1px solid #cfe2dc;border-radius:12px;background:#f5faf8}
+.spontaneous-order-column h4{margin:0 0 8px;line-height:1.35}
+.spontaneous-order-row{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #e0ebe6}
+.spontaneous-order-row:last-child{border-bottom:0}
+.spontaneous-order-date{font-size:13px;line-height:1.35}
+.spontaneous-order-button{min-width:44px;font-weight:700;background:#dcefeb}
+.spontaneous-order-button.active{background:#477b6e;color:#fff}
+@media(max-width:620px){.parent-order-columns{grid-template-columns:minmax(0,1fr)}}
 .choice {
   background: #626b68;
   color: white;
@@ -1142,6 +1152,7 @@ let parentMedicationLoadError = null;
 const weekdays = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag"];
 
 let orders = {};
+let parentOrderRecords = {};
 
 let cancellations = {};
 let savedOrderSnapshots = {};
@@ -2244,9 +2255,25 @@ function renderDays() {
     }
     card.appendChild(medicationMessage);
 
+    const orderColumns = document.createElement("div");
+    orderColumns.className = "parent-order-columns";
+    const normalOrderColumn = document.createElement("div");
+    normalOrderColumn.className = "parent-order-column";
     const orderHeading = document.createElement("h4");
     orderHeading.textContent = "Essensbestellung";
-    card.appendChild(orderHeading);
+    normalOrderColumn.appendChild(orderHeading);
+    const spontaneousColumn = document.createElement("div");
+    spontaneousColumn.className = "parent-order-column spontaneous-order-column";
+    const spontaneousHeading = document.createElement("h4");
+    spontaneousHeading.textContent = "Spontanes Essen (Kind bringt Essen mit)";
+    spontaneousColumn.appendChild(spontaneousHeading);
+    const spontaneousNote = document.createElement("p");
+    spontaneousNote.className = "note";
+    spontaneousNote.textContent = "S kann bis 11:00 Uhr am Essenstag eingetragen oder wieder abgewählt werden.";
+    spontaneousColumn.appendChild(spontaneousNote);
+    const spontaneousStatus = document.createElement("p");
+    spontaneousStatus.className = "note";
+    spontaneousStatus.setAttribute("role", "status");
 
     weekdays.forEach(day => {
       const row = document.createElement("div");
@@ -2326,8 +2353,41 @@ button.className =
         row.appendChild(button);
       });
 
-      card.appendChild(row);
+      normalOrderColumn.appendChild(row);
+      const spontaneousRow = document.createElement("div");
+      spontaneousRow.className = "spontaneous-order-row";
+      const spontaneousDate = document.createElement("span");
+      spontaneousDate.className = "spontaneous-order-date";
+      const parsedMealDate = mealDate ? new Date(mealDate + "T12:00:00") : null;
+      spontaneousDate.textContent = day + (parsedMealDate ? " · " + parsedMealDate.toLocaleDateString("de-DE", {day:"2-digit",month:"2-digit"}) : "");
+      spontaneousRow.appendChild(spontaneousDate);
+      const spontaneousButton = document.createElement("button");
+      spontaneousButton.type = "button";
+      spontaneousButton.className = "spontaneous-order-button";
+      const savedRecord = parentOrderRecords[child.id]?.[day] || null;
+      const isOwnParentS = !!savedRecord && !savedRecord.cancelled_at &&
+        savedRecord.order_type === "own_food" && savedRecord.order_source === "parent" &&
+        savedRecord.ordered_by_user_id === parentUserId;
+      const hasAnySavedOrder = !!savedRecord;
+      const mealDayEleven = mealDate ? new Date(mealDate + "T11:00:00") : null;
+      const spontaneousWindowOpen = mealDayEleven && new Date() < mealDayEleven;
+      const spontaneousClosedMessage = getParentClosedDayMessage(mealDate);
+      spontaneousButton.textContent = "S";
+      spontaneousButton.classList.toggle("active", isOwnParentS);
+      spontaneousButton.setAttribute("aria-pressed", isOwnParentS ? "true" : "false");
+      spontaneousButton.title = isOwnParentS ? "Eigenes Essen (S) abwählen" : "Eigenes Essen (S) eintragen";
+      spontaneousButton.disabled = !parentAuthenticated || view !== "parent" || !mealDate ||
+        !spontaneousWindowOpen || !!spontaneousClosedMessage ||
+        (hasAnySavedOrder && !isOwnParentS) ||
+        (!isOwnParentS && !!selected(child.id, day));
+      spontaneousButton.onclick = () => toggleSpontaneousParentS(child.id, day, spontaneousButton, spontaneousStatus);
+      spontaneousRow.appendChild(spontaneousButton);
+      spontaneousColumn.appendChild(spontaneousRow);
     });
+    spontaneousColumn.appendChild(spontaneousStatus);
+    orderColumns.append(normalOrderColumn, spontaneousColumn);
+    card.appendChild(orderColumns);
+
     const orderButton = document.createElement("button");
     orderButton.textContent = "Essensbestellung speichern";
     orderButton.disabled = !parentAuthenticated;
@@ -5030,7 +5090,40 @@ function renderAll() {
   });
 
 }
- async function saveChildOrders(childId, card) {
+ async function toggleSpontaneousParentS(childId, day, button, status) {
+  if (!parentAuthenticated || !window.appSupabase || !parentUserId) {
+    status.textContent = "Bitte zuerst als Elternteil anmelden."; return;
+  }
+  const mealDate = mealDateForDay(day);
+  if (!mealDate) { status.textContent = "Für diesen Tag ist kein Datum geladen."; return; }
+  const record = parentOrderRecords[childId]?.[day] || null;
+  const isOwnParentS = !!record && !record.cancelled_at &&
+    record.order_type === "own_food" && record.order_source === "parent" &&
+    record.ordered_by_user_id === parentUserId;
+  if (record && !isOwnParentS) {
+    status.textContent = "Für diesen Tag besteht bereits eine andere Buchung. Sie wurde nicht verändert."; return;
+  }
+  if (!isOwnParentS && selected(childId, day)) {
+    status.textContent = "Bitte zuerst die noch nicht gespeicherte normale Auswahl klären."; return;
+  }
+  if (new Date() >= new Date(mealDate + "T11:00:00")) {
+    status.textContent = "S kann nur bis 11:00 Uhr am Essenstag geändert werden."; return;
+  }
+  button.disabled = true;
+  status.textContent = isOwnParentS ? "S wird abgemeldet …" : "S wird eingetragen …";
+  const {error} = await window.appSupabase.rpc("save_parent_meal_order", {
+    p_child_id: childId, p_meal_date: mealDate, p_order_type: isOwnParentS ? null : "own_food"
+  });
+  if (error) {
+    status.textContent = "S konnte nicht gespeichert werden: " + error.message;
+    button.disabled = false; return;
+  }
+  status.textContent = isOwnParentS ? "S wurde abgemeldet." :
+    "S wurde eingetragen. Das Kind erscheint in der Tagesliste und unter „Kommt heute“.";
+  await loadParentOrders();
+}
+
+async function saveChildOrders(childId, card) {
   const messages = card.querySelectorAll("p[role='status']");
   const message = messages[1] || messages[0];
 
@@ -5203,6 +5296,7 @@ async function loadParentSchoolHolidays(week) {
 }
 
 async function loadParentOrders() {
+  parentOrderRecords = {};
   orders = {};
   cancellations = {};
   savedOrderSnapshots = {};
@@ -5218,7 +5312,7 @@ async function loadParentOrders() {
 
   const { data, error } = await window.appSupabase
     .from("meal_orders")
-    .select("child_id, meal_date, order_type, cancelled_at")
+    .select("child_id, meal_date, order_type, order_source, ordered_by_user_id, cancelled_at")
     .in("child_id", childIds)
     .gte("meal_date", firstDate)
     .lte("meal_date", lastDate);
@@ -5235,6 +5329,11 @@ async function loadParentOrders() {
 
     if (!day) return;
 
+    if (!parentOrderRecords[order.child_id]) parentOrderRecords[order.child_id] = {};
+    parentOrderRecords[order.child_id][day] = {
+      order_type: order.order_type, order_source: order.order_source,
+      ordered_by_user_id: order.ordered_by_user_id, cancelled_at: order.cancelled_at
+    };
     const orderKey = key(order.child_id, day);
 
     if (order.cancelled_at) {
