@@ -348,6 +348,17 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 }
   
 .care-daily-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 16px; align-items: start; }
+#carePlaceAmpel { position:sticky; top:8px; z-index:5; background:#fff; border:1px solid #cbd5dc; border-radius:12px; padding:12px; margin:12px 0; box-shadow:0 2px 7px rgba(0,0,0,.08); }
+.care-ampel-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+.care-ampel-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.care-ampel-field { border:1px solid #d5dde2; border-radius:9px; padding:8px; min-width:0; }
+.care-ampel-field strong { display:block; font-size:13px; margin-bottom:7px; }
+.care-ampel-spots { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+.care-ampel-spot { width:100%; aspect-ratio:1; border-radius:50%; background:#35a85b; border:2px solid #218344; min-width:0; }
+.care-ampel-spot.occupied { background:#d94b4b; border-color:#ae2929; }
+.care-ampel-duration { width:76px; margin:0 4px; }
+#staffDailyPlan { max-height:65vh; overflow-y:auto; overscroll-behavior:contain; padding-right:5px; }
+@media (max-width:700px) { .care-ampel-fields { grid-template-columns:repeat(2,minmax(0,1fr)); } #staffDailyPlan { max-height:60vh; } }
 
 @media (max-width: 480px) {
 
@@ -718,6 +729,16 @@ th, td { padding: 9px 5px; text-align: left; border-bottom: 1px solid #e5ece9; }
 
   <div>
 
+    <div id="carePlaceAmpel" aria-live="polite">
+      <div class="care-ampel-head">
+        <strong id="careAmpelCount">Essensplätze: 0 von 24 belegt</strong>
+        <label for="careAmpelDuration">Dauer für neue Belegungen:
+          <input id="careAmpelDuration" class="care-ampel-duration" type="number" min="1" max="120" step="1" value="15"> Min.
+        </label>
+      </div>
+      <div id="careAmpelFields" class="care-ampel-fields"></div>
+      <p class="note">Grün = frei · Rot = belegt. Die Dauer bereits laufender Essenszeiten bleibt unverändert.</p>
+    </div>
     <div id="staffDailyPlan">
 
       <p class="note">Kinder und Bestellungen werden geladen.</p>
@@ -1137,6 +1158,8 @@ let careNotComing = [];
 let careSelectedDate = null;
   
 let attendanceRealtimeChannel = null;
+let carePlaceAmpelTimer = null;
+let renderCarePlaceAmpel = null;
 
 let parentAuthenticated = false;
 let parentCanViewBilling = false;
@@ -1434,7 +1457,7 @@ async function loadCareChildren() {
   const { data: attendanceChecks, error: attendanceError } =
     await window.appSupabase
       .from("meal_attendance_checks")
-      .select("child_id, checked_at")
+      .select("child_id, checked_at, duration_minutes")
       .eq("meal_date", selectedDate);
 
   if (attendanceError) {
@@ -1464,6 +1487,61 @@ async function loadCareChildren() {
   (attendanceChecks || []).forEach(check => {
     attendanceMap[check.child_id] = check;
   });
+
+  const durationInput = document.getElementById("careAmpelDuration");
+  let newCheckDuration = Number(localStorage.getItem("careAmpelDuration") || 15);
+  if (!Number.isInteger(newCheckDuration) || newCheckDuration < 1 || newCheckDuration > 120) newCheckDuration = 15;
+  durationInput.value = String(newCheckDuration);
+  durationInput.onchange = () => {
+    const value = Number(durationInput.value);
+    if (!Number.isInteger(value) || value < 1 || value > 120) {
+      alert("Bitte eine Dauer zwischen 1 und 120 Minuten eingeben.");
+      durationInput.value = String(newCheckDuration);
+      return;
+    }
+    newCheckDuration = value;
+    localStorage.setItem("careAmpelDuration", String(value));
+  };
+
+  renderCarePlaceAmpel = () => {
+    const fields = document.getElementById("careAmpelFields");
+    const count = document.getElementById("careAmpelCount");
+    if (!fields || !count) return;
+    const now = Date.now();
+    const occupied = Object.values(attendanceMap).filter(check => {
+      const start = new Date(check.checked_at).getTime();
+      return Number.isFinite(start) && start + Number(check.duration_minutes || 15) * 60000 > now;
+    }).sort((a, b) => new Date(a.checked_at) - new Date(b.checked_at));
+    const visibleCount = Math.min(occupied.length, 24);
+    count.textContent = "Essensplätze: " + visibleCount + " von 24 belegt" +
+      (occupied.length > 24 ? " · " + (occupied.length - 24) + " zusätzlich" : "");
+    fields.innerHTML = "";
+    for (let fieldIndex = 0; fieldIndex < 6; fieldIndex++) {
+      const field = document.createElement("div");
+      field.className = "care-ampel-field";
+      const heading = document.createElement("strong");
+      heading.textContent = "Feld " + (fieldIndex + 1);
+      field.appendChild(heading);
+      const spots = document.createElement("div");
+      spots.className = "care-ampel-spots";
+      for (let spotIndex = 0; spotIndex < 4; spotIndex++) {
+        const check = occupied[fieldIndex * 4 + spotIndex];
+        const spot = document.createElement("span");
+        spot.className = "care-ampel-spot" + (check ? " occupied" : "");
+        spot.setAttribute("role", "img");
+        spot.setAttribute("aria-label", check ? "Belegt" : "Frei");
+        spots.appendChild(spot);
+      }
+      field.appendChild(spots);
+      fields.appendChild(field);
+    }
+  };
+  renderCarePlaceAmpel();
+  if (carePlaceAmpelTimer === null) {
+    carePlaceAmpelTimer = setInterval(() => {
+      if (renderCarePlaceAmpel) renderCarePlaceAmpel();
+    }, 1000);
+  }
 
   const selectedStatuses = (careDayStatuses || []).filter(
     status => status.status_date === selectedDate
@@ -1528,19 +1606,23 @@ async function loadCareChildren() {
             return;
           }
 
-          const { error: insertError } = await window.appSupabase
+          const { data: insertedCheck, error: insertError } = await window.appSupabase
             .from("meal_attendance_checks")
             .insert({
               child_id: child.id,
               meal_date: selectedDate,
-              checked_by: userData.user.id
-            });
+              checked_by: userData.user.id,
+              duration_minutes: newCheckDuration
+            })
+            .select("child_id, checked_at, duration_minutes")
+            .single();
 
           if (insertError) {
             alert("Der Haken konnte nicht gespeichert werden: " + insertError.message);
             checkbox.checked = false;
           } else {
-            attendanceMap[child.id] = { checked_at: new Date().toISOString() };
+            attendanceMap[child.id] = insertedCheck;
+            renderCarePlaceAmpel();
           }
         } else {
           const confirmed = confirm(
@@ -1564,6 +1646,7 @@ async function loadCareChildren() {
             checkbox.checked = true;
           } else {
             delete attendanceMap[child.id];
+            renderCarePlaceAmpel();
           }
         }
 
@@ -1701,6 +1784,7 @@ async function loadCareChildren() {
   }
 
   renderCareLists();
+  renderCarePlaceAmpel();
 }
 
 function subscribeAttendanceRealtime() {
