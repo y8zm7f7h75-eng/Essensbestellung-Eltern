@@ -1153,6 +1153,8 @@ const weekdays = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag"];
 
 let orders = {};
 let parentOrderRecords = {};
+let spontaneousParentOrderRecords = {};
+let spontaneousMealWeek = null;
 const spontaneousParentSLocks = new Set();
 
 let cancellations = {};
@@ -2390,26 +2392,27 @@ button.className =
       spontaneousRow.className = "spontaneous-order-row";
       const spontaneousDate = document.createElement("span");
       spontaneousDate.className = "spontaneous-order-date";
-      const parsedMealDate = mealDate ? new Date(mealDate + "T12:00:00") : null;
+      const spontaneousMealDate = mealDateForSpontaneousDay(day);
+      const parsedMealDate = spontaneousMealDate ? new Date(spontaneousMealDate + "T12:00:00") : null;
       spontaneousDate.textContent = day + (parsedMealDate ? " · " + parsedMealDate.toLocaleDateString("de-DE", {day:"2-digit",month:"2-digit"}) : "");
       spontaneousRow.appendChild(spontaneousDate);
       const spontaneousButton = document.createElement("button");
       spontaneousButton.type = "button";
       spontaneousButton.className = "spontaneous-order-button";
-      const savedRecord = parentOrderRecords[child.id]?.[day] || null;
+      const savedRecord = spontaneousParentOrderRecords[child.id]?.[day] || null;
       const isOwnParentS = !!savedRecord && !savedRecord.cancelled_at &&
         savedRecord.order_type === "own_food" && savedRecord.order_source === "parent" &&
         savedRecord.is_spontaneous_parent_s === true && savedRecord.ordered_by_user_id === parentUserId;
       const hasAnySavedOrder = !!savedRecord;
-      const mealDayEleven = mealDate ? new Date(mealDate + "T11:00:00") : null;
-      const spontaneousWindowOpen = mealDayEleven && new Date() < mealDayEleven;
-      const spontaneousClosedMessage = getParentClosedDayMessage(mealDate);
+      const spontaneousMealDayEleven = spontaneousMealDate ? new Date(spontaneousMealDate + "T11:00:00") : null;
+      const spontaneousWindowOpen = spontaneousMealDayEleven && new Date() < spontaneousMealDayEleven;
+      const spontaneousClosedMessage = getParentClosedDayMessage(spontaneousMealDate);
       spontaneousButton.textContent = "S";
       spontaneousButton.classList.toggle("active", isOwnParentS);
       spontaneousButton.setAttribute("aria-pressed", isOwnParentS ? "true" : "false");
       spontaneousButton.title = isOwnParentS ? "Eigenes Essen (S) abwählen" : "Eigenes Essen (S) eintragen";
-      spontaneousButton.disabled = !parentAuthenticated || view !== "parent" || !mealDate ||
-        spontaneousParentSLocks.has(child.id + "|" + mealDate) ||
+      spontaneousButton.disabled = !parentAuthenticated || view !== "parent" || !spontaneousMealDate ||
+        spontaneousParentSLocks.has(child.id + "|" + spontaneousMealDate) ||
         !spontaneousWindowOpen || !!spontaneousClosedMessage ||
         (hasAnySavedOrder && !isOwnParentS) ||
         (!isOwnParentS && !!selected(child.id, day));
@@ -5123,18 +5126,27 @@ function renderAll() {
   });
 
 }
- async function toggleSpontaneousParentS(childId, day, button, status) {
+ function mealDateForSpontaneousDay(day) {
+  if (!spontaneousMealWeek || !spontaneousMealWeek.week_start) return null;
+  const dayIndex = weekdays.indexOf(day);
+  if (dayIndex < 0) return null;
+  const date = new Date(spontaneousMealWeek.week_start + "T12:00:00");
+  date.setDate(date.getDate() + dayIndex);
+  return localDateISO(date);
+}
+
+async function toggleSpontaneousParentS(childId, day, button, status) {
   if (!parentAuthenticated || !window.appSupabase || !parentUserId) {
     status.textContent = "Bitte zuerst als Elternteil anmelden."; return;
   }
-  const mealDate = mealDateForDay(day);
+  const mealDate = mealDateForSpontaneousDay(day);
   if (!mealDate) { status.textContent = "Für diesen Tag ist kein Datum geladen."; return; }
   const lockKey = childId + "|" + mealDate;
   if (spontaneousParentSLocks.has(lockKey)) {
     status.textContent = "Bitte kurz warten – die vorherige S-Aktion wird noch verarbeitet.";
     return;
   }
-  const record = parentOrderRecords[childId]?.[day] || null;
+  const record = spontaneousParentOrderRecords[childId]?.[day] || null;
   const isOwnParentS = !!record && !record.cancelled_at &&
     record.order_type === "own_food" && record.order_source === "parent" &&
     record.is_spontaneous_parent_s === true && record.ordered_by_user_id === parentUserId;
@@ -5346,6 +5358,7 @@ async function loadParentSchoolHolidays(week) {
 
 async function loadParentOrders() {
   parentOrderRecords = {};
+  spontaneousParentOrderRecords = {};
   orders = {};
   cancellations = {};
   savedOrderSnapshots = {};
@@ -5404,6 +5417,38 @@ async function loadParentOrders() {
     savedOrderSnapshots[order.child_id][day] = choice;
   });
 
+
+  // Die spontane S-Spalte bleibt unabhängig von der Bestellmaske
+  // auf der tatsächlichen Kalenderwoche.
+  if (parentAuthenticated && spontaneousMealWeek && children.length > 0) {
+    const spontaneousMonday = new Date(spontaneousMealWeek.week_start + "T12:00:00");
+    const spontaneousFriday = new Date(spontaneousMonday);
+    spontaneousFriday.setDate(spontaneousFriday.getDate() + 4);
+    const { data: spontaneousData, error: spontaneousError } = await window.appSupabase
+      .from("meal_orders")
+      .select("child_id, meal_date, order_type, order_source, ordered_by_user_id, cancelled_at, is_spontaneous_parent_s")
+      .in("child_id", childIds)
+      .gte("meal_date", localDateISO(spontaneousMonday))
+      .lte("meal_date", localDateISO(spontaneousFriday));
+    if (spontaneousError) {
+      document.getElementById("parentAuthMessage").textContent =
+        "Spontane S-Buchungen konnten nicht geladen werden.";
+    } else {
+      (spontaneousData || []).forEach(order => {
+        const date = new Date(order.meal_date + "T12:00:00");
+        const day = weekdays[date.getDay() === 0 ? 6 : date.getDay() - 1];
+        if (!day) return;
+        if (!spontaneousParentOrderRecords[order.child_id]) {
+          spontaneousParentOrderRecords[order.child_id] = {};
+        }
+        spontaneousParentOrderRecords[order.child_id][day] = {
+          order_type: order.order_type, order_source: order.order_source,
+          ordered_by_user_id: order.ordered_by_user_id, cancelled_at: order.cancelled_at,
+          is_spontaneous_parent_s: order.is_spontaneous_parent_s
+        };
+      });
+    }
+  }
   renderDays();
   renderAll();
 }
@@ -5770,15 +5815,29 @@ async function loadAvailableMenuPlan() {
   selectionDate.setHours(12, 0, 0, 0);
   const selectionWeekday = (selectionDate.getDay() + 6) % 7;
   selectionDate.setDate(selectionDate.getDate() - selectionWeekday);
+
+  // Die Bestellmaske zeigt ab Freitag 14:00 Uhr und am Wochenende
+  // die folgende Essenswoche. Die spontane S-Spalte bleibt bei der
+  // tatsächlichen Kalenderwoche.
+  const actualCurrentMonday = new Date(selectionDate);
+  if (parentAuthenticated) {
+    spontaneousMealWeek = { week_start: localDateISO(actualCurrentMonday) };
+  }
+  const selectionNow = new Date();
+  if (parentAuthenticated && (
+    (selectionNow.getDay() === 5 && selectionNow.getHours() >= 14) ||
+    selectionNow.getDay() === 6 ||
+    selectionNow.getDay() === 0
+  )) {
+    selectionDate.setDate(selectionDate.getDate() + 7);
+  }
   const selectionWeekStart = localDateISO(selectionDate);
 
   let weekQuery = window.appSupabase
     .from("meal_plan_weeks")
     .select("id, week_start, status, order_cutoff_at, flyer_object_path")
     .in("status", ["released", "completed"])
-    .or(`order_cutoff_at.gt.${new Date().toISOString()},week_start.eq.${selectionWeekStart}`)
-    .order("week_start", { ascending: true })
-    .limit(1);
+    .eq("week_start", selectionWeekStart);
 
   if (staffAuthenticated) {
     weekQuery = window.appSupabase
