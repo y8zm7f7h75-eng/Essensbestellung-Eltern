@@ -5817,20 +5817,25 @@ async function loadAvailableMenuPlan() {
   const selectionWeekday = (selectionDate.getDay() + 6) % 7;
   selectionDate.setDate(selectionDate.getDate() - selectionWeekday);
 
-  // Die Bestellmaske zeigt ab Freitag 14:00 Uhr und am Wochenende
-  // die folgende Essenswoche. Die spontane S-Spalte bleibt bei der
-  // tatsächlichen Kalenderwoche.
+  // Ab Freitag 14:00 Uhr und am Wochenende gilt die nächste
+  // Essenswoche als aktuelle Woche für die spontane S-Spalte.
+  // Die normale Bestellmaske zeigt dann bereits die darauffolgende Woche.
   const actualCurrentMonday = new Date(selectionDate);
-  if (parentAuthenticated) {
-    spontaneousMealWeek = { week_start: localDateISO(actualCurrentMonday) };
-  }
   const selectionNow = new Date();
-  if (parentAuthenticated && (
+  const advanceMealWeek = parentAuthenticated && (
     (selectionNow.getDay() === 5 && selectionNow.getHours() >= 14) ||
     selectionNow.getDay() === 6 ||
     selectionNow.getDay() === 0
-  )) {
-    selectionDate.setDate(selectionDate.getDate() + 7);
+  );
+  const spontaneousWeekDate = new Date(actualCurrentMonday);
+  if (advanceMealWeek) {
+    spontaneousWeekDate.setDate(spontaneousWeekDate.getDate() + 7);
+  }
+  if (parentAuthenticated) {
+    spontaneousMealWeek = { week_start: localDateISO(spontaneousWeekDate) };
+  }
+  if (advanceMealWeek) {
+    selectionDate.setDate(selectionDate.getDate() + 14);
   }
   const selectionWeekStart = localDateISO(selectionDate);
 
