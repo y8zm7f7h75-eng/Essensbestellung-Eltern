@@ -5632,7 +5632,15 @@ async function loadCurrentWeekOrders() {
   const monday = new Date(today);
   monday.setHours(12, 0, 0, 0);
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-  if (today.getDay() === 6 || today.getDay() === 0) {
+
+  // Die Eltern-Wochenübersicht wechselt freitags ab 14:00 Uhr
+  // auf die folgende Essenswoche. Am Wochenende bleibt sie dort.
+  if (
+    (today.getDay() === 5 && (today.getHours() > 14 ||
+      (today.getHours() === 14 && today.getMinutes() >= 0))) ||
+    today.getDay() === 6 ||
+    today.getDay() === 0
+  ) {
     monday.setDate(monday.getDate() + 7);
   }
 
