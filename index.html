@@ -5908,6 +5908,32 @@ async function loadAvailableMenuPlan() {
   }
 
   area.innerHTML = "";
+
+  if (parentAuthenticated) {
+    const closedDays = [];
+    for (let dayIndex = 0; dayIndex < 5; dayIndex++) {
+      const closedDate = new Date(monday);
+      closedDate.setDate(closedDate.getDate() + dayIndex);
+      const closedDateString = localDateISO(closedDate);
+      const closedMessage = getParentClosedDayMessage(closedDateString);
+      if (closedMessage) {
+        closedDays.push(
+          weekdays[dayIndex] + ", " +
+          closedDate.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })
+        );
+      }
+    }
+
+    if (closedDays.length > 0) {
+      const holidayNotice = document.createElement("p");
+      holidayNotice.className = "note";
+      holidayNotice.textContent =
+        "Ferien / Feiertage: Betreuung ist geschlossen (" +
+        closedDays.join(", ") + ").";
+      area.appendChild(holidayNotice);
+    }
+  }
+
   const heading = document.createElement("h3");
   heading.textContent = headingText;
   area.appendChild(heading);
