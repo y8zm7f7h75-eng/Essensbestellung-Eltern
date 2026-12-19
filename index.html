@@ -2368,6 +2368,7 @@ button.className =
         button.disabled =
           !parentAuthenticated ||
           view !== "parent" ||
+          !!closedDayMessage ||
           (afterCutoff && (
             value === "X" ||
             (value === "S" && currentSelection !== "S") ||
@@ -5876,8 +5877,8 @@ async function loadAvailableMenuPlan() {
     return;
   }
 
-  if (!menus || menus.length !== 5) {
-    area.textContent = "Der Menüplan ist noch nicht vollständig hinterlegt. Bitte Betreuung informieren.";
+  if (!menus || menus.length === 0) {
+    area.textContent = "Für diese Essenswoche sind noch keine Tagesgerichte hinterlegt. Bitte Betreuung informieren.";
     return;
   }
 
@@ -5924,8 +5925,10 @@ async function loadAvailableMenuPlan() {
   const weekdayDates = menus.map(menu => {
     const date = new Date(monday);
     date.setDate(date.getDate() + Number(menu.day_number) - 1);
-    return { menu, date };
-  });
+    return { menu, date, dateString: localDateISO(date) };
+  }).filter(({ dateString }) =>
+    isStaffView || !getParentClosedDayMessage(dateString)
+  );
 
   weekdayDates.forEach(({ menu, date }) => {
     const row = document.createElement("tr");
