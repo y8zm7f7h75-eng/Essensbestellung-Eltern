@@ -5260,6 +5260,7 @@ async function toggleSpontaneousParentS(childId, day, button, status) {
     status.textContent = isOwnParentS ? "S wurde abgemeldet." :
       "S wurde eingetragen. Das Kind erscheint in der Tagesliste und unter „Kommt heute“.";
     await loadParentOrders();
+    await loadCurrentWeekOrders();
   } catch (err) {
     status.textContent = "S konnte nicht gespeichert werden: " + (err?.message || "Unbekannter Fehler");
   } finally {
